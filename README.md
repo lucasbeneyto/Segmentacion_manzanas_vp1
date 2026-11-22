@@ -98,17 +98,30 @@ class ImageLoader(ABC):
     def __len__(self) -> int: ...
     def __getitem__(self, index: int) -> Sample: ...
     def sample_ids(self) -> list[str]: ...
-    def __iter__(self) -> Iterator[Sample]      # ya implementado en la base
+    def __iter__(self) -> Iterator[Sample]          # ya implementado en la base
+    def index_of(self, sample_id: str) -> int       # ya implementado en la base
+    def get_by_id(self, sample_id: str) -> Sample   # ya implementado en la base
 ```
 
 **Contrato**
 
 1. Devuelve imágenes **BGR uint8** y máscaras **bool**, pase lo que pase en disco.
 2. Es el **único** módulo que lee ficheros del dataset.
-3. Si redimensiona, la máscara se reescala con interpolación `NEAREST`.
+3. Si redimensiona, la máscara se reescala con interpolación `NEAREST`, y el tamaño
+   original queda en `Sample.meta["original_size"]` para poder revertirlo.
+4. Los splits se guardan **por identificador de muestra, no por índice**, para que
+   sigan siendo válidos al añadir imágenes al dataset. `index_of` y `get_by_id` son el
+   puente, están implementados en la clase padre sobre `sample_ids()` y los hereda
+   cualquier loader sin escribir código.
+
+Solo hay que implementar los tres métodos abstractos (`__len__`, `__getitem__`,
+`sample_ids`); la iteración y el acceso por identificador vienen dados.
 
 Implementación de referencia: `DiskImageLoader` (carpetas paralelas
-`images/` + `masks/`, emparejadas por `mask_template`).
+`images/` + `masks/`, emparejadas por `mask_template`). Su lectura es **perezosa**:
+`__init__` solo construye el índice de rutas, así que el runner debe recorrer las
+combinaciones **dentro** del bucle de imágenes para no decodificar cada fichero M×N
+veces (ver [docs/decisiones.md](docs/decisiones.md)).
 
 ---
 
