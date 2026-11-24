@@ -3,7 +3,12 @@
 Recibe predicciones y métricas y produce la TABLA LARGA de resultados, que es
 el formato canónico de salida del proyecto:
 
-    sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s
+    fold | split | sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s
+
+donde `split` es 'train', 'val' o 'test' y `fold` es el índice del fold de
+validación cruzada (None en la pasada final sobre `test`). Sin esas dos
+columnas no se puede calcular la desviación entre folds, que es el número que
+dice si una configuración gana de verdad o por azar.
 
 Todo lo demás (tablas resumen, ranking, gráficos) se deriva de esa tabla en el
 bloque de reporting. Mantener un único formato intermedio evita que cada
@@ -32,12 +37,20 @@ class Evaluator:
         self.metrics = list(metrics)
         self.skip_empty_gt = skip_empty_gt
 
-    def evaluate_one(self, prediction: Prediction, sample: Sample) -> list[dict]:
-        """Evalúa una predicción y devuelve una fila por métrica."""
+    def evaluate_one(
+        self, prediction: Prediction, sample: Sample, split: str = "test"
+    ) -> list[dict]:
+        """Evalúa una predicción y devuelve una fila por métrica.
+
+        El número de fold no se pasa aquí: viaja dentro de `prediction.fold`.
+        """
         raise NotImplementedError
 
     def evaluate(
-        self, predictions: Iterable[Prediction], samples: dict[str, Sample]
+        self,
+        predictions: Iterable[Prediction],
+        samples: dict[str, Sample],
+        split: str = "test",
     ) -> pd.DataFrame:
         """Tabla larga con una fila por (muestra, combinación, métrica)."""
         raise NotImplementedError
@@ -46,6 +59,20 @@ class Evaluator:
         """Agrega la tabla larga por combinación usando `Metric.aggregate`.
 
         Devuelve media y desviación típica por (preprocesador, segmentador,
-        métrica), que es la tabla que va a la memoria.
+        métrica) sobre las IMÁGENES de la tabla recibida. Es lo que se usa en
+        la pasada final sobre `test`, donde no hay folds.
+        """
+        raise NotImplementedError
+
+    def summarize_cv(self, raw: pd.DataFrame) -> pd.DataFrame:
+        """Agrega en DOS etapas la tabla larga de una validación cruzada.
+
+        1. media de cada métrica sobre las imágenes de cada fold -> k valores
+        2. media y desviación típica sobre esos k valores
+
+        No es lo mismo que `summarize`. La desviación que importa al comparar
+        configuraciones es la que hay ENTRE FOLDS, porque mide si la
+        configuración es estable; la desviación entre imágenes solo mide lo
+        distintas que son las fotos entre sí.
         """
         raise NotImplementedError

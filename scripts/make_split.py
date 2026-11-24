@@ -1,11 +1,17 @@
-"""Genera y guarda la partición dev/test del dataset.
+"""Genera y guarda la partición dev/test y los folds de validación cruzada.
 
-Se ejecuta UNA VEZ al principio del proyecto; el fichero resultante
-(configs/split.json) se versiona en el repositorio para que todo el equipo
-ajuste y evalúe exactamente sobre las mismas imágenes.
+Se ejecuta UNA VEZ al principio del proyecto. Produce dos ficheros, que se
+versionan en el repositorio para que todo el equipo ajuste y evalúe
+exactamente sobre las mismas imágenes:
+
+    configs/split.json   dev (ajuste) | test (reservado)
+    configs/folds.json   k folds {train, val} DENTRO de dev
+
+Ambos repartos son POR BLOQUES CONTIGUOS de fotogramas; ver `data.splits` y
+docs/decisiones.md.
 
 Uso:
-    python scripts/make_split.py --dev-ratio 0.3 --seed 42
+    python scripts/make_split.py --dev-ratio 0.8 --block-size 5 --k-folds 4 --seed 42
 """
 
 from __future__ import annotations
