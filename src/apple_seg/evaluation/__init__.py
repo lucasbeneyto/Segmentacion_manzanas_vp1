@@ -13,11 +13,11 @@ para que el registro la conozca. `EJEMPLO_metrica.py` es la plantilla a copiar;
 no forma parte del sistema final.
 """
 
+"""Bloque de evaluación de la segmentación."""
+
 from apple_seg.evaluation.base import Metric, confusion
 from apple_seg.evaluation.evaluator import Evaluator
 
-# Los imports siguientes existen por su efecto colateral: registrar componentes.
-# Añade aquí una línea por cada módulo nuevo de métricas.
-from apple_seg.evaluation import EJEMPLO_metrica  # noqa: F401
+from apple_seg.evaluation import pixel_metrics  # noqa: F401
 
 __all__ = ["Metric", "Evaluator", "confusion"]
