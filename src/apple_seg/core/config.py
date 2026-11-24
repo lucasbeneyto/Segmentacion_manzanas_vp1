@@ -49,6 +49,25 @@ class DatasetConfig:
 
 
 @dataclass
+class SplitConfig:
+    """Partición dev/test y validación cruzada dentro de `dev`.
+
+    Dos niveles, implementados en `data.splits`:
+        - `path`: partición fija dev/test, generada una vez y versionada.
+        - `folds_path`: k folds {train, val} DENTRO de `dev`, con los que se
+          eligen los hiperparámetros por media +- desviación entre folds.
+    """
+
+    path: Path = Path("configs/split.json")
+    folds_path: Path = Path("configs/folds.json")
+    dev_ratio: float = 0.8
+    block_size: int = 5
+    k_folds: int | None = 4  # None = sin validación cruzada: un único ajuste sobre dev
+    seed: int = 42
+    evaluate_on: str = "test"  # dev | test | all
+
+
+@dataclass
 class OutputConfig:
     """Dónde y cómo se escriben resultados (tablas, figuras, máscaras)."""
 
@@ -64,6 +83,7 @@ class ExperimentConfig:
     """Configuración completa de un experimento ya resuelta a objetos."""
 
     dataset: DatasetConfig
+    split: SplitConfig = field(default_factory=SplitConfig)
     preprocessors: list[Any] = field(default_factory=list)  # list[Preprocessor]
     segmenters: list[Any] = field(default_factory=list)  # list[Segmenter]
     metrics: list[Any] = field(default_factory=list)  # list[Metric]
@@ -96,6 +116,11 @@ def build_segmenters(specs: list[dict[str, Any]]) -> list[Any]:
 
 def build_metrics(specs: list[dict[str, Any]]) -> list[Any]:
     """Instancia las métricas declaradas en la sección `metrics`."""
+    raise NotImplementedError
+
+
+def build_split_config(spec: dict[str, Any]) -> SplitConfig:
+    """Construye la `SplitConfig` a partir de la sección `split` del YAML."""
     raise NotImplementedError
 
 

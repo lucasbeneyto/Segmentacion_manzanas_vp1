@@ -17,10 +17,13 @@ dataset:
   resize: null                  # [ancho, alto] para acelerar la experimentación
 
 split:
-  path: configs/split.json      # partición fija compartida por todo el equipo
-  dev_ratio: 0.3
+  path: configs/split.json       # partición fija dev/test, compartida por el equipo
+  folds_path: configs/folds.json # folds de validación cruzada DENTRO de dev
+  dev_ratio: 0.8                 # 80 imágenes de ajuste / 20 reservadas para test
+  block_size: 5                  # fotogramas contiguos por bloque (nunca sueltos)
+  k_folds: 4                     # null = sin validación cruzada, un único ajuste sobre dev
   seed: 42
-  evaluate_on: test             # dev | test | all
+  evaluate_on: test              # dev | test | all
 
 # BLOQUE 1 -- cada entrada es una CADENA de preprocesado y se identifica por `id`.
 preprocessors:

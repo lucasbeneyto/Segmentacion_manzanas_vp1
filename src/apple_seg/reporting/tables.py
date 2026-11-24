@@ -3,7 +3,10 @@
 Transforma la tabla larga en las tablas que se incluyen en el documento:
 
     - summary_table : filas = combinación (preproc + segmentador),
-                      columnas = métricas, celdas = media ± desviación típica.
+                      columnas = métricas, celdas = media ± desviación típica
+                      sobre las imágenes (pasada final sobre `test`).
+    - cv_table      : lo mismo pero con media ± desviación ENTRE FOLDS, que es
+                      la tabla con la que se eligen los hiperparámetros.
     - leaderboard   : ranking por la métrica principal (`output.main_metric` del
                       YAML), con el baseline siempre visible para cuantificar la mejora.
     - per_image     : métricas por imagen de una combinación concreta, para
@@ -24,6 +27,17 @@ import pandas as pd
 
 def make_summary_table(raw: pd.DataFrame, decimals: int = 3) -> pd.DataFrame:
     """Tabla combinación x métrica con media y desviación típica."""
+    raise NotImplementedError
+
+
+def make_cv_table(raw: pd.DataFrame, decimals: int = 3) -> pd.DataFrame:
+    """Tabla combinación x métrica con media ± desviación entre folds.
+
+    Espera la tabla larga de una validación cruzada, con columnas `fold` y
+    `split`. Agrega en dos etapas (imágenes dentro del fold, luego folds), igual
+    que `Evaluator.summarize_cv`: promediar las filas de todos los folds de
+    golpe daría una desviación distinta y sin sentido.
+    """
     raise NotImplementedError
 
 

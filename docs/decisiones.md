@@ -90,3 +90,96 @@ Formato: una entrada por decisión.
   que `__iter__`. Amplía el contrato documentado en el README (sección 4.1).
 - **Consecuencia:** cualquier loader futuro los hereda sin escribir código, y
   el mapa `id -> índice` existe en un único sitio.
+
+---
+
+### 2026-11-24 — Muestreo por bloques contiguos en el split dev/test
+
+- **Contexto:** al inspeccionar el dataset (`img_000`, `img_001`, `img_050`,
+  `img_099`) se comprueba que las 100 imágenes son fotogramas de un único vídeo
+  vertical 720x1280 grabado recorriendo la misma fila del huerto, con la misma
+  luz y la misma sesión. Fotogramas con índices cercanos muestran **las mismas
+  manzanas** desde un ángulo ligeramente distinto.
+- **Alternativas consideradas:** (a) reparto aleatorio por fotograma; (b) corte
+  simple, el primer 30% del recorrido a `dev` y el resto a `test`; (c) partir la
+  secuencia en bloques contiguos, barajar los bloques con la semilla y asignar
+  bloques enteros.
+- **Decisión:** (c). `random_split` en `src/apple_seg/data/splits.py` reparte
+  bloques contiguos de fotogramas, no fotogramas sueltos.
+- **Consecuencia:** (a) queda descartada porque produce fuga de datos: se
+  ajustaría el umbral sobre unas manzanas y se "evaluaría" sobre esas mismas
+  manzanas desplazadas unos centímetros, inflando las métricas de `test` sin que
+  el número signifique nada. (b) elimina la fuga pero deja `dev` y `test` en
+  zonas distintas del huerto, que no son comparables. Con (c) ninguna manzana
+  aparece a los dos lados y ambos subconjuntos cubren todo el recorrido.
+
+---
+
+### 2026-11-24 — dev_ratio por defecto 0.2
+
+- **Contexto:** `src/apple_seg/data/splits.py` tenía 0.3 por defecto, heredado
+  de la convención habitual y no de un razonamiento sobre este dataset.
+- **Decisión:** bajarlo a 0.2, es decir 20 imágenes de ajuste y 80 de test.
+- **Consecuencia:** los métodos clásicos de este proyecto ajustan tres o cuatro
+  parámetros (umbrales, radios morfológicos); 20 imágenes bastan de sobra para
+  elegirlos, y las 80 restantes dan una media de métricas más estable para la
+  memoria. El valor sigue siendo configurable desde `configs/default.yaml`, pero
+  el número que se reporte debe justificarse, no heredarse.
+- **Revisión (2026-11-24, mismo día):** al adoptar validación cruzada (entrada
+  siguiente) el reparto se invierte. `dev` pasa a ser el conjunto GRANDE porque
+  dentro de él se abren los folds: con 20 imágenes, 4 folds dejarían 5 imágenes
+  de validación cada uno y la media de 5 imágenes no mide nada. Queda
+  `dev_ratio = 0.8` (80 de ajuste, 20 reservadas para test), y el 0.2 original
+  pasa a ser, de hecho, la fracción de test.
+
+---
+
+### 2026-11-24 — El JSON del split es plano
+
+- **Contexto:** `save_split` podría guardar metadatos de generación (semilla,
+  ratio, fecha, número de muestras) junto a la partición.
+- **Alternativas consideradas:** (a) anidar, `{"meta": {...}, "splits": {...}}`;
+  (b) fichero plano `{"dev": [...], "test": [...]}`.
+- **Decisión:** (b). `load_split` devuelve exactamente lo que
+  `AppleDataset.apply_split` espera consumir.
+- **Consecuencia:** anidar obligaría a `load_split` a desenvolver el bloque
+  correcto y, si no lo hiciera, `apply_split` intentaría crear una vista llamada
+  "meta". La trazabilidad de la generación no se pierde: la semilla y el ratio
+  quedan en `configs/default.yaml` y el fichero se versiona en git, que ya
+  registra cuándo se creó.
+
+---
+
+### 2026-11-24 — Validación cruzada por bloques dentro de `dev`
+
+- **Contexto:** con un único split dev/test, cada configuración produce un solo
+  número por métrica y no hay forma de saber si gana de verdad o por el reparto
+  concreto de imágenes que tocó.
+- **Alternativas consideradas:** (a) split simple dev/test; (b) k-fold sobre el
+  dataset entero; (c) k-fold **dentro de `dev`**, con `test` reservado y mirado
+  una sola vez al final.
+- **Decisión:** (c), con k=4 y bloques de 5 fotogramas (`block_kfold` en
+  `src/apple_seg/data/splits.py`). Los folds se guardan en `configs/folds.json`,
+  separados de `configs/split.json`. Los hiperparámetros se eligen por la media
+  ± desviación entre folds medida sobre `val`.
+- **Consecuencias:**
+  - La tabla larga gana dos columnas, `fold` y `split`, y con ellas cambia el
+    contrato del README (sección 4.4). `Evaluator.summarize_cv` agrega en dos
+    etapas: primero las imágenes de cada fold, luego los k folds. La desviación
+    que se reporta es la de entre folds, no la de entre imágenes: la primera
+    mide estabilidad de la configuración, la segunda solo lo distintas que son
+    las fotos.
+  - Los folds se reparten por bloques contiguos, por el mismo motivo que el
+    split dev/test: separar fotogramas vecinos entre `train` y `val` es fuga de
+    datos.
+  - `configs/folds.json` es una LISTA, no un objeto plano, porque el índice es
+    el número de fold. Es la excepción consciente a la entrada "El JSON del
+    split es plano", que sigue aplicando a `split.json`.
+  - **Los segmentadores se reconstruyen en cada fold** (`_build_components` en
+    `pipeline/runner.py`). Un segmentador con `requires_fit` guarda los
+    parámetros ajustados dentro del objeto; reutilizar la instancia haría que el
+    fold siguiente arrancase con información del anterior, sin que nada falle ni
+    avise.
+- **Coste:** multiplica el cómputo por k, irrelevante aquí (100 imágenes con
+  técnicas clásicas). Lo que se gana no son mejores hiperparámetros, sino poder
+  afirmar que una diferencia entre configuraciones es real y no ruido.

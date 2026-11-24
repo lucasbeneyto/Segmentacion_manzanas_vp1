@@ -48,6 +48,7 @@ Proyecto_VP_segmentacion/
 ├── configs/
 │   ├── default.yaml             valores por defecto del pipeline
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
+│   ├── folds.json               folds {train, val} dentro de dev (idem)
 │   └── experiments/             un YAML por experimento
 ├── data/                        dataset (no versionado) — ver data/README.md
 ├── docs/                        guion de la memoria y notas de diseño
@@ -56,7 +57,7 @@ Proyecto_VP_segmentacion/
 │   ├── runs/<run_name>/         config + métricas + máscaras de cada ejecución
 │   ├── figures/  tables/        entregables para la memoria
 ├── scripts/
-│   ├── make_split.py            genera configs/split.json (una sola vez)
+│   ├── make_split.py            genera configs/split.json y folds.json (una sola vez)
 │   ├── explore_dataset.py       estadísticas e histogramas de color del dataset
 │   └── run_experiment.py        lanza un experimento desde un YAML
 ├── src/apple_seg/
@@ -266,11 +267,17 @@ del proyecto y declararla en `output.main_metric` del YAML.
 `Evaluator` recorre predicciones × métricas y produce la **tabla larga**, formato
 canónico de resultados del proyecto:
 
-| sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s |
-|---|---|---|---|---|---|
-| `img_014` | `clahe_blur` | `watershed_otsu` | `iou` | `0.812` | `0.041` |
+| fold | split | sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s |
+|---|---|---|---|---|---|---|---|
+| `2` | `val` | `img_014` | `clahe_blur` | `watershed_otsu` | `iou` | `0.812` | `0.041` |
 
 Todo lo demás (resúmenes, ranking, gráficos) se **deriva** de esa tabla.
+
+`split` vale `train`, `val` o `test`; `fold` es el índice del fold de validación
+cruzada, y queda vacío en la pasada final sobre `test`, que no pertenece a ninguno.
+Al comparar configuraciones, la desviación que se reporta es la que hay **entre
+folds**, no entre imágenes: son números distintos y solo el primero dice si una
+configuración es estable (`Evaluator.summarize_cv`).
 
 ---
 
@@ -306,11 +313,17 @@ No hay que tocar el runner, ni la evaluación, ni el código de nadie más.
 **N** segmentadores y **K** métricas, las **M × N** combinaciones sobre todo el dataset:
 
 1. Carga el dataset con el `ImageLoader`.
-2. Llama a `fit` en los segmentadores con `requires_fit` usando **solo el split `dev`**.
-3. Para cada combinación e imagen: `preprocesador.apply` → `segmentador.predict` →
+2. **Validación cruzada dentro de `dev`**: por cada fold, `fit` sobre su `train` y
+   evaluación sobre su `val`. Los segmentadores se **reconstruyen en cada fold**;
+   reutilizar la instancia arrastra los parámetros del fold anterior.
+3. **Pasada final**: la configuración elegida se reajusta sobre `dev` entero y se
+   mide **una sola vez** sobre `test`.
+4. Para cada combinación e imagen: `preprocesador.apply` → `segmentador.predict` →
    `Prediction`, midiendo el tiempo.
-4. `Evaluator` calcula las K métricas → tabla larga.
-5. `reporting` escribe tablas y figuras.
+5. `Evaluator` calcula las K métricas → tabla larga.
+6. `reporting` escribe tablas y figuras.
+
+Con `split.k_folds: null` se salta el paso 2 y se ajusta una sola vez sobre `dev`.
 
 Garantías que no deben romperse al modificarlo:
 
@@ -345,8 +358,8 @@ pip install -e .                  # opcional: deja disponible el comando `apple-
 
 # 2. Datos: copiar imágenes y máscaras en data/raw/ (ver data/README.md)
 
-# 3. Partición fija dev/test (una sola vez, se versiona el JSON resultante)
-python scripts/make_split.py --dev-ratio 0.3 --seed 42
+# 3. Partición dev/test y folds (una sola vez, se versionan los JSON resultantes)
+python scripts/make_split.py --dev-ratio 0.8 --block-size 5 --k-folds 4 --seed 42
 
 # 4. Exploración del dataset (histogramas de color → rangos iniciales de umbrales)
 python scripts/explore_dataset.py --config configs/default.yaml
@@ -370,7 +383,9 @@ pytest
    bloquearse: basta con que las firmas de las clases padre no cambien.
 2. **Cambiar una clase padre se acuerda entre todos** y se actualiza este README en el
    mismo commit. Añadir implementaciones nuevas no requiere acuerdo alguno.
-3. **Nunca se ajustan parámetros mirando `test`.** Para eso está el split `dev`.
+3. **Nunca se ajustan parámetros mirando `test`.** Para eso está `dev`, y dentro de
+   `dev`, los folds de validación cruzada: se compara por `val`, y `test` se mira
+   una única vez, al final, con la configuración ya cerrada.
 4. **Todo resultado que vaya a la memoria sale de un run guardado en `results/runs/`**,
    con su `config.yaml`. Nada de números copiados de una ejecución a mano en un notebook.
 5. Los notebooks son para explorar y depurar; el código que acaba funcionando **se mueve
