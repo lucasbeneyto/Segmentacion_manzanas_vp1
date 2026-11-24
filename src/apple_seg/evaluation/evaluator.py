@@ -10,42 +10,81 @@ bloque de reporting. Mantener un único formato intermedio evita que cada
 persona del equipo invente el suyo.
 """
 
-from __future__ import annotations
-
-from typing import Iterable, Sequence
-
-import pandas as pd
+import numpy as np
 
 from apple_seg.core.types import Prediction, Sample
 from apple_seg.evaluation.base import Metric
 
 
 class Evaluator:
-    """Calcula todas las métricas sobre todas las predicciones.
+    def __init__(self, metricas: list[Metric]):
+        self.metricas = metricas
 
-    Args:
-        metrics: Métricas a aplicar (cualquier subclase de Metric).
-        skip_empty_gt: Si True, excluye del promedio las imágenes sin manzanas.
-    """
+    # Evaluamos una predicción.
+    def evaluate_one(self, prediccion: Prediction, muestra: Sample) -> list[dict]:
+        mascara_original = muestra.gt_mask
+        mascara_predicha = prediccion.pred_mask
+        resultados = []
 
-    def __init__(self, metrics: Sequence[Metric], skip_empty_gt: bool = False) -> None:
-        self.metrics = list(metrics)
-        self.skip_empty_gt = skip_empty_gt
+        # No existe máscara original.
+        if mascara_original is None:
+            return resultados
 
-    def evaluate_one(self, prediction: Prediction, sample: Sample) -> list[dict]:
-        """Evalúa una predicción y devuelve una fila por métrica."""
-        raise NotImplementedError
+        # Calculamos todas las métricas.
+        for metrica in self.metricas:
+            resultados.append(
+                {
+                    "sample_id": prediccion.sample_id,
+                    "preprocessor_id": prediccion.preprocessor_id,
+                    "segmenter_id": prediccion.segmenter_id,
+                    "metric": metrica.id,
+                    "value": metrica(mascara_predicha, mascara_original),
+                    "runtime_s": prediccion.runtime_s,
+                }
+            )
 
+        return resultados
+
+    # Evaluamos todas las predicciones.
     def evaluate(
-        self, predictions: Iterable[Prediction], samples: dict[str, Sample]
-    ) -> pd.DataFrame:
-        """Tabla larga con una fila por (muestra, combinación, métrica)."""
-        raise NotImplementedError
+        self, predicciones: list[Prediction], muestras: dict[str, Sample]
+    ) -> list[dict]:
+        resultados = []
 
-    def summarize(self, raw: pd.DataFrame) -> pd.DataFrame:
-        """Agrega la tabla larga por combinación usando `Metric.aggregate`.
+        for prediccion in predicciones:
+            muestra = muestras[prediccion.sample_id]
+            resultados.extend(self.evaluate_one(prediccion, muestra))
 
-        Devuelve media y desviación típica por (preprocesador, segmentador,
-        métrica), que es la tabla que va a la memoria.
-        """
-        raise NotImplementedError
+        return resultados
+
+    # Resumimos los resultados de cada combinación.
+    def summarize(self, resultados: list[dict]) -> list[dict]:
+        grupos = {}
+        resumen = []
+
+        # Agrupamos por preprocesador, segmentador y métrica.
+        for resultado in resultados:
+            combinacion = (
+                resultado["preprocessor_id"],
+                resultado["segmenter_id"],
+                resultado["metric"],
+            )
+
+            if combinacion not in grupos:
+                grupos[combinacion] = []
+
+            grupos[combinacion].append(resultado["value"])
+
+        # Calculamos la media y la desviación típica.
+        for (preprocesador, segmentador, nombre_metrica), valores in grupos.items():
+            resumen.append(
+                {
+                    "preprocessor_id": preprocesador,
+                    "segmenter_id": segmentador,
+                    "metric": nombre_metrica,
+                    "mean": float(np.mean(valores)),
+                    "std": float(np.std(valores)),
+                }
+            )
+
+        return resumen
