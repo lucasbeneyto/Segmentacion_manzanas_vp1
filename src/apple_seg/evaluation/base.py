@@ -22,7 +22,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Sequence
 
 import numpy as np
-
+import cv2
 from apple_seg.core.types import Mask, check_same_shape
 
 
@@ -62,15 +62,72 @@ class Metric(ABC):
         return f"<{type(self).__name__} {self.id}>"
 
 
-def confusion(pred: Mask, gt: Mask) -> tuple[int, int, int, int]:
-    """Cuenta (TP, FP, FN, TN) de un par de máscaras booleanas.
+def confusion_objetos(
+    mascara_predicha: Mask, mascara_original: Mask, umbral: float = 0.25
+) -> tuple[int, int, int, list[float]]:
 
-    Función compartida por las métricas de píxel; se implementa una sola vez
-    para que todas cuenten exactamente lo mismo.
-    """
-    check_same_shape(pred, gt)
-    tp = int(np.count_nonzero(pred & gt))
-    fp = int(np.count_nonzero(pred & ~gt))
-    fn = int(np.count_nonzero(~pred & gt))
-    tn = int(pred.size - tp - fp - fn)
-    return tp, fp, fn, tn
+    check_same_shape(mascara_predicha, mascara_original)
+
+    # Identificamos las regiones independientes.
+    numero_predichas, etiquetas_predichas, datos_predichos, _ = (
+        cv2.connectedComponentsWithStats(
+            mascara_predicha.astype(np.uint8), connectivity=8
+        )
+    )
+    numero_originales, etiquetas_originales, datos_originales, _ = (
+        cv2.connectedComponentsWithStats(
+            mascara_original.astype(np.uint8), connectivity=8
+        )
+    )
+
+    # Descontamos el fondo.
+    numero_predichas -= 1
+    numero_originales -= 1
+
+    # Obtenemos el área de cada región.
+    areas_predichas = datos_predichos[:, cv2.CC_STAT_AREA]
+    areas_originales = datos_originales[:, cv2.CC_STAT_AREA]
+
+    # Buscamos las regiones que coinciden.
+    coincidencias = mascara_predicha & mascara_original
+
+    parejas = np.column_stack(
+        (etiquetas_predichas[coincidencias], etiquetas_originales[coincidencias])
+    ).astype(np.int32)
+
+    parejas, intersecciones = np.unique(parejas, axis=0, return_counts=True)
+
+    candidatos = []
+
+    # Calculamos el IoU entre las regiones coincidentes.
+    for (predicha, original), interseccion in zip(parejas, intersecciones):
+        union = areas_predichas[predicha] + areas_originales[original]
+        union -= interseccion
+        iou = float(interseccion / union)
+
+        if iou > umbral:
+            candidatos.append((iou, predicha, original))
+
+    # Ordenamos las coincidencias de mayor a menor IoU.
+    candidatos.sort(reverse=True)
+
+    predichas_acertadas = set()
+    originales_acertadas = set()
+    valores_iou = []
+
+    # Evitamos contar una misma región varias veces.
+    for iou, predicha, original in candidatos:
+        if predicha in predichas_acertadas:
+            continue
+        if original in originales_acertadas:
+            continue
+
+        predichas_acertadas.add(predicha)
+        originales_acertadas.add(original)
+        valores_iou.append(iou)
+
+    verdaderos_positivos = len(valores_iou)
+    falsos_positivos = numero_predichas - verdaderos_positivos
+    falsos_negativos = numero_originales - verdaderos_positivos
+
+    return verdaderos_positivos, falsos_positivos, falsos_negativos, valores_iou
