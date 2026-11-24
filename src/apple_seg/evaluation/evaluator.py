@@ -32,13 +32,19 @@ class Evaluator:
 
         # Calculamos todas las métricas.
         for metrica in self.metricas:
+            valor = metrica(mascara_predicha, mascara_original)
+
+            # Excluimos los resultados no válidos.
+            if np.isnan(valor):
+                continue
+
             resultados.append(
                 {
                     "sample_id": prediccion.sample_id,
                     "preprocessor_id": prediccion.preprocessor_id,
                     "segmenter_id": prediccion.segmenter_id,
                     "metric": metrica.id,
-                    "value": metrica(mascara_predicha, mascara_original),
+                    "value": valor,
                     "runtime_s": prediccion.runtime_s,
                 }
             )
@@ -61,6 +67,7 @@ class Evaluator:
     def summarize(self, resultados: list[dict]) -> list[dict]:
         grupos = {}
         resumen = []
+        metricas = {metrica.id: metrica for metrica in self.metricas}
 
         # Agrupamos por preprocesador, segmentador y métrica.
         for resultado in resultados:
@@ -75,8 +82,16 @@ class Evaluator:
 
             grupos[combinacion].append(resultado["value"])
 
-        # Calculamos la media y la desviación típica.
+        # Calculamos las estadísticas de cada métrica.
         for (preprocesador, segmentador, nombre_metrica), valores in grupos.items():
+            # Comprobamos si es mejor un valor mayor o menor.
+            if metricas[nombre_metrica].higher_is_better:
+                mejor = max(valores)
+                peor = min(valores)
+            else:
+                mejor = min(valores)
+                peor = max(valores)
+
             resumen.append(
                 {
                     "preprocessor_id": preprocesador,
@@ -84,6 +99,9 @@ class Evaluator:
                     "metric": nombre_metrica,
                     "mean": float(np.mean(valores)),
                     "std": float(np.std(valores)),
+                    "median": float(np.median(valores)),
+                    "best": mejor,
+                    "worst": peor,
                 }
             )
 

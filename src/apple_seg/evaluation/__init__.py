@@ -15,9 +15,8 @@ no forma parte del sistema final.
 
 """Bloque de evaluación de la segmentación."""
 
+from apple_seg.evaluation import distance_metrics, pixel_metrics  # noqa: F401
 from apple_seg.evaluation.base import Metric, confusion
 from apple_seg.evaluation.evaluator import Evaluator
 
-from apple_seg.evaluation import pixel_metrics  # noqa: F401
-
-__all__ = ["Metric", "Evaluator", "confusion"]
+__all__ = ["Evaluator", "Metric", "confusion"]
