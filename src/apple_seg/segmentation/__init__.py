@@ -21,5 +21,11 @@ from apple_seg.segmentation.postprocess import MaskRefiner, RefinementChain
 # Los imports siguientes existen por su efecto colateral: registrar componentes.
 # Añade aquí una línea por cada módulo nuevo de segmentadores.
 from apple_seg.segmentation import EJEMPLO_segmentador  # noqa: F401
+from apple_seg.segmentation import kmeans  # noqa: F401
+from apple_seg.segmentation import mean_shift  # noqa: F401
+from apple_seg.segmentation import region_growing  # noqa: F401
+from apple_seg.segmentation import threshold  # noqa: F401
+from apple_seg.segmentation import threshold_hsv  # noqa: F401
+from apple_seg.segmentation import watershed  # noqa: F401
 
 __all__ = ["Segmenter", "MaskRefiner", "RefinementChain"]
