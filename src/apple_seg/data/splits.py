@@ -274,7 +274,8 @@ def block_kfold(sample_ids: Sequence[str], k: int = 4, block_size: int = 5, seed
 
 
 def save_folds(folds: list[dict[str, list[str]]], path: str | Path) -> None:
-    """Guarda los folds en JSON como lista de objetos {'train': [...], 'val': [...]}.
+    """
+    Guarda los folds en JSON como lista de objetos {'train': [...], 'val': [...]}.
 
     A diferencia de `split.json`, que es plano por decisión explícita, este
     fichero es una LISTA, porque el índice es el número de fold.
@@ -289,13 +290,14 @@ def save_folds(folds: list[dict[str, list[str]]], path: str | Path) -> None:
 
 
 def load_folds(path: str | Path) -> list[dict[str, list[str]]]:
-    """Carga los folds guardados por `save_folds`.
+    """
+    Carga los folds guardados por `save_folds`.
 
     Como `load_split`, valida la estructura pero no que los identificadores
     existan en el dataset: de eso se encarga `AppleDataset.subset_by_ids`.
     """
     origen = Path(path)
-    if not origen.is_gile():
+    if not origen.is_file():
         raise FileNotFoundError(
             f"No existen los folds {origen}. Genéralos una sola vez con:\n"
             f"    python scripts/make_split.py --dev-ratio 0.8 --block-size 5 "
@@ -325,7 +327,8 @@ def load_folds(path: str | Path) -> list[dict[str, list[str]]]:
 
 
 def _validar_folds(folds: list[dict[str, list[str]]], origen: str) -> None:
-    """Comprueba que los folds son utilizables. Lanza ValueError si no.
+    """
+    Comprueba que los folds son utilizables. Lanza ValueError si no.
 
     La comprobación crítica es la de `_validar_particion` aplicada a cada
     fold: un identificador en `train` y en `val` a la vez significa ajustar y
@@ -334,5 +337,69 @@ def _validar_folds(folds: list[dict[str, list[str]]], origen: str) -> None:
     if not isinstance(folds, list) or not folds:
         raise ValueError(f"{origen} no es una lista de folds no vacía.")
 
-    
-    raise NotImplementedError
+    conjunto_global: set[str] = set()
+    primero = True
+    fold_de_validacion: dict[str, int] = {}
+
+    for indice, fold in enumerate(folds):
+        etiqueta = f"el fold {indice} de {origen}"
+
+        # Comprobación de los dos subconjuntos
+        faltan = {CLAVE_TRAIN, CLAVE_VAL} - set(fold)
+        if faltan:
+            raise ValueError(f"A {etiqueta} le faltan las claves {sorted(faltan)}; tiene {sorted(fold)}."
+            )
+
+        # Cada lista de índices: str, no vacía, sin repetidos
+        for nombre in (CLAVE_TRAIN, CLAVE_VAL):
+            ids = fold[nombre]
+            if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+                raise ValueError(f"'{nombre}' en {etiqueta} no es una lista de cadenas.")
+            if not ids:
+                raise ValueError(f"'{nombre}' en {etiqueta} está vacío.")
+            if len(ids) != len(set(ids)):
+                repetidos = sorted({i for i in ids if ids.count(i) > 1})
+                raise ValueError(f"'{nombre}' en {etiqueta} repite muestras: {repetidos[:5]}")
+
+        # No hay solapamiento de train y val
+        train = set(fold[CLAVE_TRAIN])
+        val = set(fold[CLAVE_VAL])
+
+        solapan = sorted(train.intersection(val))
+        if solapan:
+            raise ValueError(
+                f"{len(solapan)} muestras de {etiqueta} están en 'train' y en 'val' a la "
+                f"vez (p. ej.: {', '.join(solapan[:5])}). Ajustar y validar sobre las "
+                f"mismas imágenes invalida la comparación entre configuraciones."
+            )
+
+        # Entre folds: todos reparten el mismo conjunto de imágenes global
+        actual = train.union(val)
+        if primero:
+            conjunto_global, primero = actual, False
+        elif actual != conjunto_global:
+             raise ValueError(
+                f"{etiqueta} reparte un conjunto distinto al del fold 0 "
+                f"(sobran: {sorted(actual - conjunto_global)[:5]}; "
+                f"faltan: {sorted(conjunto_global - actual)[:5]}). Los k folds deben repartir "
+                f"las mismas muestras, las del split 'dev'."
+            )
+
+        # Entre folds, no se validan muestras dos veces
+        for sample_id in val:
+            if sample_id in fold_de_validacion:
+                raise ValueError(
+                    f"La muestra '{sample_id}' se valida en el fold "
+                    f"{fold_de_validacion[sample_id]} y también en el {indice}. En "
+                    f"validación cruzada cada muestra se valida una sola vez."
+                )
+            fold_de_validacion[sample_id] = indice
+
+    # Al final, toda muestra se valida en algún fold
+    sin_validar = sorted(conjunto_global - set(fold_de_validacion))
+    if sin_validar:
+        raise ValueError(
+            f"{len(sin_validar)} muestras de {origen} no se validan en ningún fold "
+            f"(p. ej.: {', '.join(sin_validar[:5])}). La unión de los 'val' debe cubrir "
+            f"todo el split 'dev'."
+        )
