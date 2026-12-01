@@ -119,7 +119,7 @@ def save_split(split: dict[str, list[str]], path: str | Path) -> None:
 
     El fichero es plano, `{"dev": [...], "test": [...]}`, sin metadatos: es
     exactamente lo que `AppleDataset.apply_split` espera recibir. La semilla y
-    el ratio con que se generó quedan en `configs/default.yaml`.
+    el ratio con que se generó son los valores por defecto de `scripts/make_split.py`.
     """
     _validar_particion(split, origen=("la partición a guardar"))
 

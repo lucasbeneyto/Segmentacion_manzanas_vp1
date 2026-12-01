@@ -1,8 +1,10 @@
 """Pruebas del CONTRATO: lo que debe cumplir cualquier componente nuevo.
 
-Estas pruebas recorren automáticamente todo lo registrado en los registros y
-verifican las reglas del README, de modo que si alguien añade un componente que
-no respeta el contrato, la prueba falla sin que haya que escribir un test nuevo:
+Estas pruebas recorren automáticamente todas las subclases de cada clase padre
+(`Preprocessor.__subclasses__()`, recursivamente, tras importar los módulos de
+cada bloque) y verifican las reglas del README, de modo que si alguien añade un
+componente que no respeta el contrato, la prueba falla sin que haya que
+escribir un test nuevo:
 
     - todo Preprocessor devuelve BGR uint8 con el mismo (H, W) que la entrada
       (los que redimensionan o recortan se declaran exentos explícitamente);

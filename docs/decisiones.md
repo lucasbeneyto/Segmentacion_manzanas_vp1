@@ -183,3 +183,53 @@ Formato: una entrada por decisión.
 - **Coste:** multiplica el cómputo por k, irrelevante aquí (100 imágenes con
   técnicas clásicas). Lo que se gana no son mejores hiperparámetros, sino poder
   afirmar que una diferencia entre configuraciones es real y no ruido.
+
+---
+
+### 2026-12-01 — Simplificación de la infraestructura: experimentos en Python
+
+- **Contexto:** la primera arquitectura definía cada experimento en un YAML y lo
+  traducía a objetos con un registro de componentes, un `config.py` con herencia
+  entre ficheros (`extends`) y una CLI. Para un equipo de tres personas que
+  escriben Python, con 100 imágenes y la entrega a 8 días, esa maquinaria
+  costaba más de lo que aportaba: había que implementar y mantener ~2000
+  líneas que no tienen nada de visión por computador.
+- **Alternativas consideradas:** (a) mantener la arquitectura e implementarla
+  entera; (b) mantener los tres bloques con sus clases padre y sustituir la
+  configuración declarativa por código Python.
+- **Decisión:** (b). Un experimento es una función de `main.py` que devuelve
+  listas de objetos; `pipeline.cross_validate` y `pipeline.final_test` los
+  reciben directamente. Se eliminan el registro, `config.py`, los YAML, la CLI,
+  `io_utils`, `logging_utils`, `grid`, `results`, `Evaluator`,
+  `RefinementChain` y el paquete `reporting/` (que pasa a ser un módulo).
+- **Consecuencias:**
+  - El dinamismo se conserva: M preprocesadores x N segmentadores x K métricas
+    siguen siendo tres listas. Lo que desaparece es la traducción de texto a
+    objetos.
+  - Una errata en un parámetro la detecta Python al construir el objeto
+    (`TypeError`), en vez de tener que validar claves del YAML a mano.
+  - Los identificadores ya no salen del registro: cada clase padre acepta un
+    `name` opcional y, si no se da, genera uno a partir de la clase y sus
+    parámetros. Dos configuraciones del mismo método no se confunden nunca.
+  - La trazabilidad pasa del `config.yaml` de cada run a un `params.json` con
+    el id y los parámetros de cada componente, más `main.py` versionado en git.
+  - **Corrige un error del diseño anterior:** el runner ajustaba cada
+    segmentador una sola vez sobre las imágenes ORIGINALES y luego lo aplicaba
+    sobre imágenes PREPROCESADAS; con un preprocesado que cambie el color, el
+    segmentador aprendía en un espacio y segmentaba en otro. Ahora el ajuste es
+    por combinación y sobre las imágenes ya preprocesadas.
+  - La copia del segmentador antes de cada ajuste (`copy.deepcopy`) sustituye
+    a la reconstrucción desde la configuración como protección frente a la
+    fuga de estado entre folds.
+  - El pipeline carga las 100 muestras a memoria una vez (~280 MB). El loader
+    sigue siendo perezoso, pero la consecuencia de la entrada "Lectura perezosa
+    en DiskImageLoader" (recorrer las combinaciones dentro del bucle de
+    imágenes) deja de aplicar.
+- **Entradas anteriores afectadas:** las menciones a `configs/default.yaml`,
+  `pipeline/runner.py`, `_build_components` y `Evaluator.summarize_cv` de las
+  entradas del 2026-11-17 y 2026-11-24 quedan superadas por esta. Las
+  decisiones de fondo (bloques intercambiables, tabla larga, partición y folds
+  por bloques, agregación en dos etapas) se mantienen; solo cambia dónde viven:
+  los valores de la partición son los argumentos por defecto de
+  `scripts/make_split.py`, y la agregación entre folds está en
+  `reporting.tabla_cv`.
