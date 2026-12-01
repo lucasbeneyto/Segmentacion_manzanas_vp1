@@ -14,15 +14,24 @@ Puntos clave:
       explícitamente, en lugar de NaN silencioso. La convención del proyecto es
       1.0 cuando ambas están vacías (acierto perfecto) y 0.0 cuando solo una lo
       está. Esto debe aplicarse igual en TODAS las métricas.
+
+
+      Por tanto, tenemos tres características fundamentales:
+        - Muchísimo fondo respecto a la superficie de las manzanas.
+        - Numerosas manzanas por imagen.
+        - Regiones de diferentes tamaños.
+    Estas características deben condicionar nuestra evaluación.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-import numpy as np
 import cv2
+import numpy as np
+
 from apple_seg.core.types import Mask, check_same_shape
 
 
@@ -60,6 +69,25 @@ class Metric(ABC):
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.id}>"
+
+
+def confusion(
+    mascara_predicha: Mask, mascara_original: Mask
+) -> tuple[int, int, int, int]:
+    check_same_shape(mascara_predicha, mascara_original)
+
+    # Contamos los aciertos y errores por píxel.
+    verdaderos_positivos = int(np.count_nonzero(mascara_predicha & mascara_original))
+    falsos_positivos = int(np.count_nonzero(mascara_predicha & ~mascara_original))
+    falsos_negativos = int(np.count_nonzero(~mascara_predicha & mascara_original))
+    verdaderos_negativos = int(np.count_nonzero(~mascara_predicha & ~mascara_original))
+
+    return (
+        verdaderos_positivos,
+        falsos_positivos,
+        falsos_negativos,
+        verdaderos_negativos,
+    )
 
 
 def confusion_objetos(

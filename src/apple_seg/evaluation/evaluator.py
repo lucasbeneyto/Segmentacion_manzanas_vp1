@@ -13,7 +13,9 @@ persona del equipo invente el suyo.
 import numpy as np
 
 from apple_seg.core.types import Prediction, Sample
-from apple_seg.evaluation.base import Metric
+from apple_seg.evaluation.base import Metric, confusion_objetos
+
+METRICAS_OBJETOS = ("object_precision", "object_recall", "object_f1")
 
 
 class Evaluator:
@@ -21,10 +23,12 @@ class Evaluator:
         self.metricas = metricas
 
     # Evaluamos una predicción.
+    # Evaluamos una predicción.
     def evaluate_one(self, prediccion: Prediction, muestra: Sample) -> list[dict]:
         mascara_original = muestra.gt_mask
         mascara_predicha = prediccion.pred_mask
         resultados = []
+        recuentos = {}
 
         # No existe máscara original.
         if mascara_original is None:
@@ -38,16 +42,34 @@ class Evaluator:
             if np.isnan(valor):
                 continue
 
-            resultados.append(
-                {
-                    "sample_id": prediccion.sample_id,
-                    "preprocessor_id": prediccion.preprocessor_id,
-                    "segmenter_id": prediccion.segmenter_id,
-                    "metric": metrica.id,
-                    "value": valor,
-                    "runtime_s": prediccion.runtime_s,
-                }
-            )
+            resultado = {
+                "sample_id": prediccion.sample_id,
+                "preprocessor_id": prediccion.preprocessor_id,
+                "segmenter_id": prediccion.segmenter_id,
+                "metric": metrica.id,
+                "value": valor,
+                "runtime_s": prediccion.runtime_s,
+            }
+
+            # Guardamos los aciertos y errores por objetos.
+            if metrica.id in METRICAS_OBJETOS:
+                if not recuentos:
+                    (
+                        verdaderos_positivos,
+                        falsos_positivos,
+                        falsos_negativos,
+                        _,
+                    ) = confusion_objetos(mascara_predicha, mascara_original)
+
+                    recuentos = {
+                        "object_tp": verdaderos_positivos,
+                        "object_fp": falsos_positivos,
+                        "object_fn": falsos_negativos,
+                    }
+
+                resultado.update(recuentos)
+
+            resultados.append(resultado)
 
         return resultados
 
@@ -80,10 +102,11 @@ class Evaluator:
             if combinacion not in grupos:
                 grupos[combinacion] = []
 
-            grupos[combinacion].append(resultado["value"])
+            grupos[combinacion].append(resultado)
 
-        # Calculamos las estadísticas de cada métrica.
-        for (preprocesador, segmentador, nombre_metrica), valores in grupos.items():
+        for (preprocesador, segmentador, nombre_metrica), grupo in grupos.items():
+            valores = [resultado["value"] for resultado in grupo]
+
             # Comprobamos si es mejor un valor mayor o menor.
             if metricas[nombre_metrica].higher_is_better:
                 mejor = max(valores)
@@ -92,17 +115,53 @@ class Evaluator:
                 mejor = min(valores)
                 peor = max(valores)
 
-            resumen.append(
-                {
-                    "preprocessor_id": preprocesador,
-                    "segmenter_id": segmentador,
-                    "metric": nombre_metrica,
-                    "mean": float(np.mean(valores)),
-                    "std": float(np.std(valores)),
-                    "median": float(np.median(valores)),
-                    "best": mejor,
-                    "worst": peor,
-                }
-            )
+            resultado = {
+                "preprocessor_id": preprocesador,
+                "segmenter_id": segmentador,
+                "metric": nombre_metrica,
+                "mean": float(np.mean(valores)),
+                "std": float(np.std(valores)),
+                "median": float(np.median(valores)),
+                "best": mejor,
+                "worst": peor,
+            }
+
+            # Calculamos las métricas globales por objetos.
+            if nombre_metrica in METRICAS_OBJETOS:
+                verdaderos_positivos = sum(fila["object_tp"] for fila in grupo)
+                falsos_positivos = sum(fila["object_fp"] for fila in grupo)
+                falsos_negativos = sum(fila["object_fn"] for fila in grupo)
+
+                if nombre_metrica == "object_precision":
+                    # Precision global = TP / (TP + FP)
+                    numerador = verdaderos_positivos
+                    denominador = verdaderos_positivos + falsos_positivos
+
+                elif nombre_metrica == "object_recall":
+                    # Recall global = TP / (TP + FN)
+                    numerador = verdaderos_positivos
+                    denominador = verdaderos_positivos + falsos_negativos
+
+                else:
+                    # F1 global = 2TP / (2TP + FP + FN)
+                    numerador = 2 * verdaderos_positivos
+                    denominador = numerador + falsos_positivos + falsos_negativos
+
+                # Evitamos dividir entre cero.
+                if denominador == 0:
+                    valor_global = float(falsos_positivos + falsos_negativos == 0)
+                else:
+                    valor_global = numerador / denominador
+
+                resultado.update(
+                    {
+                        "object_tp": verdaderos_positivos,
+                        "object_fp": falsos_positivos,
+                        "object_fn": falsos_negativos,
+                        "global_value": valor_global,
+                    }
+                )
+
+            resumen.append(resultado)
 
         return resumen
