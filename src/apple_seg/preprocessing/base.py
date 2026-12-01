@@ -34,8 +34,13 @@ class Preprocessor(ABC):
         **params: Parámetros del método; se vuelcan en el informe del experimento.
     """
 
+    # `name` puede fijarse en la clase (nombre por defecto de todas sus
+    # instancias) o pasarse al constructor (solo esa instancia).
+    name: str | None = None
+
     def __init__(self, name: str | None = None, **params: Any) -> None:
-        self.name = name
+        if name is not None:
+            self.name = name
         self.params: dict[str, Any] = params
 
     @abstractmethod

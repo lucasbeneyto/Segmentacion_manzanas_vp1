@@ -53,7 +53,8 @@ Proyecto_VP_segmentacion/
 ├── pyproject.toml / requirements.txt
 ├── configs/
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
-│   └── folds.json               folds {train, val} dentro de dev (idem)
+│   ├── folds.json               folds {train, val} dentro de dev (idem)
+│   └── folds_manzanas.json      5 folds sobre las 100 imágenes (comparaciones ya hechas)
 ├── data/                        dataset (no versionado) — ver data/README.md
 ├── docs/                        guion de la memoria y registro de decisiones
 ├── notebooks/                   exploración y depuración puntual
@@ -65,8 +66,8 @@ Proyecto_VP_segmentacion/
 │   ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
 │   ├── data/           ImageLoader, AppleDataset, splits
 │   ├── preprocessing/  BLOQUE 1  (base.py, EJEMPLO_preprocesador.py)
-│   ├── segmentation/   BLOQUE 2  (base.py, EJEMPLO_segmentador.py)
-│   ├── evaluation/     BLOQUE 3  (base.py, EJEMPLO_metrica.py)
+│   ├── segmentation/   BLOQUE 2  (base.py + 6 familias de segmentadores)
+│   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
 │   ├── pipeline.py     cross_validate(), final_test()
 │   └── reporting.py    tablas y figuras de la memoria
 └── tests/              test_contracts.py verifica automáticamente este README
@@ -92,10 +93,13 @@ Son el idioma del sistema. **No negociables.**
 
 ## 4. Las cuatro clases padre
 
-Todas comparten la misma mecánica de identificación: un `name` opcional en el
-constructor. Si se da, es el identificador en tablas y figuras; si no, se genera a
-partir de la clase y sus parámetros (`EjemploSegmentador(umbral=150)`), de modo que
-dos configuraciones del mismo método nunca se confunden. **Un `name` no puede
+Todas comparten la misma mecánica de identificación: un `name` que puede fijarse
+como atributo de clase (nombre por defecto de todas las instancias, como hacen las
+métricas: `name = "iou"`) o pasarse al constructor (solo esa instancia, como hacen
+los experimentos de `main.py`: `UmbralHSV(..., name="umbral_hsv_calibrado")`). Si no
+hay ninguno, se genera a partir de la clase y sus parámetros
+(`EjemploSegmentador(umbral=150)`), de modo que dos configuraciones del mismo método
+nunca se confunden. **Un `name` no puede
 contener `+`**, que separa preprocesador y segmentador en el id de cada combinación.
 
 ### 4.1 `data.ImageLoader` — carga de imágenes
@@ -204,10 +208,15 @@ class Segmenter(ABC):
 | Fichero | Contenido |
 |---|---|
 | `base.py` | `Segmenter` + `MaskRefiner` (clases padre) |
+| `threshold.py` | `UmbralFijo`, `Otsu` (canal a* de Lab) |
+| `threshold_hsv.py` | `UmbralHSV` (rangos HSV; máscara candidata del resto) |
+| `kmeans.py` | `KMeansLab` |
+| `region_growing.py` | `CrecimientoRegiones` |
+| `watershed.py` | `WatershedHSV` |
+| `mean_shift.py` | `MeanShiftLab` |
 | `EJEMPLO_segmentador.py` | plantilla comentada a copiar — **no forma parte del sistema** |
 
-Los segmentadores reales van en módulos nuevos que crea el equipo, agrupados por
-familia (umbralizado de color, umbralizado automático, regiones, bordes, forma…).
+Los segmentadores nuevos van en módulos nuevos, agrupados por familia.
 
 **Refinado de máscara** — `segmentation.MaskRefiner`
 
@@ -253,18 +262,22 @@ class Metric(ABC):
 
 | Fichero | Contenido |
 |---|---|
-| `base.py` | `Metric` (clase padre) + `confusion()` (TP/FP/FN/TN, ya implementada) |
-| `EJEMPLO_metrica.py` | plantilla comentada a copiar — **no forma parte del sistema** |
+| `base.py` | `Metric` (clase padre) + `confusion()` (TP/FP/FN/TN por píxel) + `confusion_objetos()` (emparejamiento de regiones por IoU) |
+| `pixel_metrics.py` | `Accuracy`, `Precision`, `Recall`, `FPR`, `Specificity`, `IoU`, `Dice` |
+| `object_metrics.py` | `ObjectPrecision`, `ObjectRecall`, `ObjectF1`, `PanopticQuality`, `CountError` |
+| `distance_metrics.py` | `Hausdorff` (normalizada por la diagonal) |
+| `evaluator.py` | `Evaluator`: métricas × predicciones → filas de la tabla larga, y resumen con valor global para las métricas por objetos |
 
-Las métricas reales van en módulos nuevos que crea el equipo (a nivel de píxel, de
-objeto, de contorno…). Conviene fijar pronto cuál es la **métrica principal** del
-proyecto: es la que ordena `reporting.tabla_cv` y, por tanto, la que elige.
+Cada métrica fija su `name` como atributo de clase (`name = "iou"`): es su id en la
+tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre. La
+**métrica principal** del proyecto es IoU, que es el criterio con el que se han hecho
+las comparaciones; es la que ordena `reporting.tabla_cv`.
 
 El pipeline produce la **tabla larga**, formato canónico de resultados del proyecto:
 
 | fold | split | sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s |
 |---|---|---|---|---|---|---|---|
-| `2` | `val` | `img_014` | `clahe_blur` | `watershed_otsu` | `IoU` | `0.812` | `0.041` |
+| `2` | `val` | `img_014` | `baseline` | `watershed_hsv_f04` | `iou` | `0.812` | `0.041` |
 
 Todo lo demás (resúmenes, ranking, gráficos) se **deriva** de esa tabla.
 
@@ -366,17 +379,19 @@ python scripts/make_split.py
 python scripts/explore_dataset.py
 
 # 5. Validación cruzada: compara configuraciones (mira val, nunca test)
-python main.py ejemplo
-python main.py ejemplo --limit 5          # prueba rápida de que todo encaja
+#    Experimentos: ejemplo, umbral_hsv, umbrales_lab, kmeans_lab, watershed,
+#    crecimiento_regiones, mean_shift_lab
+python main.py mean_shift_lab
+python main.py mean_shift_lab --limit 5   # prueba rápida de que todo encaja
 
 # 6. Medida final, UNA vez, con la combinación elegida
-python main.py ejemplo --fase test --ganador baseline+umbral_fijo
+python main.py mean_shift_lab --fase test --ganador baseline+mean_shift_lab_r7
 
 # 7. Pruebas (incluye la verificación automática de este contrato)
 pytest
 ```
 
-Desde un notebook: `from main import main; main("ejemplo", limit=5)`.
+Desde un notebook: `from main import main; main("mean_shift_lab", limit=5)`.
 
 ---
 
@@ -401,11 +416,9 @@ Desde un notebook: `from main import main; main("ejemplo", limit=5)`.
 
 ## 9. Estado de implementación
 
-El repositorio contiene **la infraestructura y los contratos, no los métodos**: las
-clases padre están escritas por completo, y de cada bloque hay **un único fichero de
-ejemplo** (`EJEMPLO_*`) que sirve de plantilla y que se borrará cuando ya no haga falta.
-Qué preprocesadores, segmentadores y métricas se implementan es una decisión del equipo
-que este repositorio no prejuzga.
+Los contratos están completos y los bloques de segmentación y evaluación tienen ya
+sus métodos. Los ficheros `EJEMPLO_*` que quedan sirven de plantilla y se borrarán
+cuando ya no hagan falta.
 
 | Pieza | Contrato | Implementación |
 |---|---|---|
@@ -413,13 +426,12 @@ que este repositorio no prejuzga.
 | `data` | ✅ | ✅ `DiskImageLoader`, `AppleDataset`, splits y folds (falta probar con las imágenes reales) |
 | `scripts/make_split.py` | ✅ | ✅ |
 | `preprocessing` | ✅ | ⬜ `Chain.apply` · 🟡 solo la plantilla de ejemplo |
-| `segmentation` | ✅ | 🟡 solo la plantilla de ejemplo |
-| `evaluation` | ✅ (`confusion` operativa) | 🟡 solo la plantilla de ejemplo |
+| `segmentation` | ✅ | ✅ 7 segmentadores en 6 familias, con tests |
+| `evaluation` | ✅ | ✅ 13 métricas + `Evaluator` |
 | `pipeline.py` | ✅ | ⬜ `cross_validate`, `final_test` |
 | `reporting.py` | ✅ | ⬜ tablas y figuras |
 | `main.py` | ✅ | ✅ (con los componentes de ejemplo) |
 
-Orden de desarrollo recomendado: `Chain.apply` → `pipeline.py` con los componentes de
-ejemplo (en ese punto ya hay un pipeline de extremo a extremo) → la métrica principal
-y un primer segmentador real → `reporting.py` → el resto de componentes, en paralelo
-y sin pisarse.
+Orden de desarrollo recomendado: `Chain.apply` → `pipeline.py` (en ese punto los
+experimentos de `main.py` ya se pueden lanzar de extremo a extremo) → `reporting.py`
+→ preprocesadores reales.

@@ -170,7 +170,13 @@ def _ajustar(
 def _evaluar(
     prediccion: Prediction, muestra: Sample, metricas: Sequence[Metric], split: str
 ) -> list[dict]:
-    """Una fila de la tabla larga por métrica, con las columnas de COLUMNAS."""
+    """Una fila de la tabla larga por métrica, con las columnas de COLUMNAS.
+
+    Delega en `evaluation.Evaluator.evaluate_one`, que calcula las métricas y,
+    para las métricas por objetos, añade los recuentos object_tp/fp/fn que
+    `Evaluator.summarize` necesita para el valor global. Aquí solo se añaden
+    las columnas `fold` (de `prediccion.fold`) y `split`.
+    """
     raise NotImplementedError
 
 
