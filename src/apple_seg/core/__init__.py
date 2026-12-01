@@ -1,19 +1,9 @@
-"""Infraestructura transversal: tipos de datos, registro de componentes y configuración.
+"""Tipos de datos compartidos por todos los bloques.
 
-Este subpaquete no contiene lógica de visión por computador: solo las piezas
-comunes de las que dependen los tres bloques principales.
+Es el "idioma común" del sistema: qué es una imagen, qué es una máscara y qué
+objetos viajan entre bloques. No contiene lógica de visión por computador.
 """
 
-from apple_seg.core.registry import METRICS, PREPROCESSORS, SEGMENTERS, Registry
 from apple_seg.core.types import Image, Mask, Prediction, Sample
 
-__all__ = [
-    "Image",
-    "Mask",
-    "Sample",
-    "Prediction",
-    "Registry",
-    "PREPROCESSORS",
-    "SEGMENTERS",
-    "METRICS",
-]
+__all__ = ["Image", "Mask", "Sample", "Prediction"]

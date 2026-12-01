@@ -9,7 +9,7 @@ en la memoria:
     - mosaico de muestras con su máscara superpuesta.
 
 Uso:
-    python scripts/explore_dataset.py --config configs/default.yaml
+    python scripts/explore_dataset.py
 """
 
 from __future__ import annotations

@@ -31,12 +31,17 @@ class Metric(ABC):
 
     Subclases: implementar `compute`; sobrescribir `aggregate` solo si la
     métrica no es promediable por imagen.
+
+    Args:
+        name: Nombre de la métrica en las tablas. Si se omite, el de la clase
+            (más sus parámetros, si los tiene).
+        **params: Parámetros de la métrica.
     """
 
-    registry_name: str = "metric"
     higher_is_better: bool = True
 
-    def __init__(self, **params: Any) -> None:
+    def __init__(self, name: str | None = None, **params: Any) -> None:
+        self.name = name
         self.params: dict[str, Any] = params
 
     @abstractmethod
@@ -56,7 +61,13 @@ class Metric(ABC):
 
     @property
     def id(self) -> str:
-        return self.registry_name
+        """Identificador de la métrica: es el valor de la columna `metric` de la tabla larga."""
+        if self.name:
+            return self.name
+        if not self.params:
+            return type(self).__name__
+        args = ",".join(f"{k}={v}" for k, v in sorted(self.params.items()))
+        return f"{type(self).__name__}({args})"
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.id}>"

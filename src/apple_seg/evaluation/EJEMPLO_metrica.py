@@ -1,26 +1,25 @@
 """EJEMPLO — plantilla de una métrica. NO forma parte del sistema final.
 
-Este fichero existe solo para enseñar cómo se implementa y se registra una
-`Metric`. La métrica que calcula (fracción de píxeles coincidentes) es
+Este fichero existe solo para enseñar cómo se implementa una `Metric`. La métrica que calcula (fracción de píxeles coincidentes) es
 deliberadamente trivial y además poco útil en este problema, porque el fondo
 domina la imagen: no es una propuesta de métrica para el proyecto.
 
 Para crear una métrica real:
     1. Copia este fichero con el nombre de la familia
        (p. ej. `pixel_metrics.py`).
-    2. Cambia el nombre de registro y el de la clase.
+    2. Cambia el nombre de la clase.
     3. Implementa `compute` respetando el contrato (ver README, sección 4.4),
        muy en particular la convención de máscaras vacías.
+    4. Impórtala en `main.py` y añádela a la lista de métricas de un
+       experimento.
 """
 
 from __future__ import annotations
 
-from apple_seg.core.registry import METRICS
 from apple_seg.core.types import Mask
 from apple_seg.evaluation.base import Metric, confusion
 
 
-@METRICS.register("ejemplo_coincidencia")
 class EjemploMetrica(Metric):
     """EJEMPLO: fracción de píxeles en los que predicción y referencia coinciden.
 
@@ -47,7 +46,6 @@ class EjemploMetrica(Metric):
         return (tp + tn) / total if total else 0.0
 
 
-@METRICS.register("ejemplo_error")
 class EjemploMetricaDeError(Metric):
     """EJEMPLO: plantilla de una métrica donde MENOR es mejor.
 
