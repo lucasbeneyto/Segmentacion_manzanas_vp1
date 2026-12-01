@@ -24,14 +24,13 @@ def _distancias_vecinos(lab: Image) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-def _alcanzables(
-    semillas: Mask,
+def _componentes_vecinos(
     horizontal: np.ndarray,
     vertical: np.ndarray,
     tolerancia: float,
-) -> Mask:
-    """Marca los píxeles unidos a alguna semilla por vecinos similares."""
-    alto, ancho = semillas.shape
+) -> tuple[int, np.ndarray]:
+    """Etiqueta los componentes unidos por enlaces de color entre cuatro vecinos."""
+    alto, ancho = horizontal.shape[0], vertical.shape[1]
     malla = np.zeros((2 * alto - 1, 2 * ancho - 1), dtype=np.uint8)
     # Las posiciones pares representan píxeles. Entre ellas hay un enlace
     # abierto cuando la diferencia Lab de los dos vecinos pasa el umbral.
@@ -41,7 +40,17 @@ def _alcanzables(
     malla[1::2, ::2] = vertical <= limite
 
     total, etiquetas = cv2.connectedComponents(malla, connectivity=4)
-    grupos = etiquetas[::2, ::2]
+    return total, etiquetas[::2, ::2]
+
+
+def _alcanzables(
+    semillas: Mask,
+    horizontal: np.ndarray,
+    vertical: np.ndarray,
+    tolerancia: float,
+) -> Mask:
+    """Marca los píxeles unidos a alguna semilla por vecinos similares."""
+    total, grupos = _componentes_vecinos(horizontal, vertical, tolerancia)
     alcanzados = np.zeros(total, dtype=bool)
     alcanzados[grupos[semillas]] = True
     return alcanzados[grupos]
