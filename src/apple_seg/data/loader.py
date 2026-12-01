@@ -83,7 +83,8 @@ class ImageLoader(ABC):
         return self[self.index_of(sample_id)]
 
 class DiskImageLoader(ImageLoader):
-    """Loader para un dataset en disco con carpetas paralelas de imágenes y máscaras.
+    """
+    Loader para un dataset en disco con carpetas paralelas de imágenes y máscaras.
 
     Empareja cada imagen con su máscara aplicando `mask_template` sobre el nombre
     base del fichero (p. ej. "{stem}.png" o "{stem}_mask.png"), de forma que
