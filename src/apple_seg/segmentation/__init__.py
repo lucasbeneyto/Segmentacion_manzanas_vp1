@@ -9,10 +9,17 @@ Refinamiento opcional posterior: `MaskRefiner` (morfología, filtrado por
 forma, ...), que forma parte de este bloque porque opera sobre máscaras, no
 sobre imágenes.
 
-Los segmentadores reales los añade el equipo en módulos nuevos de esta carpeta
-y se usan importándolos directamente desde `main.py`.
-`EJEMPLO_segmentador.py` es la plantilla a copiar; no forma parte del sistema
-final.
+Segmentadores disponibles:
+    threshold      : UmbralFijo, Otsu (canal a* de Lab)
+    threshold_hsv  : UmbralHSV
+    kmeans         : KMeansLab
+    region_growing : CrecimientoRegiones
+    watershed      : WatershedHSV
+    mean_shift     : MeanShiftLab
+
+Los segmentadores nuevos van en módulos de esta carpeta y se usan
+importándolos desde `main.py`. `EJEMPLO_segmentador.py` es la plantilla a
+copiar; no forma parte del sistema final.
 """
 
 from apple_seg.segmentation.base import MaskRefiner, Segmenter

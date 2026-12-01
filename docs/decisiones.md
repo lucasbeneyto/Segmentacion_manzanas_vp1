@@ -233,3 +233,41 @@ Formato: una entrada por decisión.
   los valores de la partición son los argumentos por defecto de
   `scripts/make_split.py`, y la agregación entre folds está en
   `reporting.tabla_cv`.
+
+---
+
+### 2026-12-01 — Integración de los segmentadores y métricas de develop
+
+- **Contexto:** a `develop` llegaron seis familias de segmentadores, trece
+  métricas y un `Evaluator` implementado, escritos contra el registro y los
+  YAML que la entrada anterior elimina.
+- **Decisión:** adaptarlos a la arquitectura simplificada sin cambiar su
+  comportamiento:
+  - Se quitan los decoradores `@SEGMENTERS.register` / `@METRICS.register`.
+  - Cada métrica conserva su nombre de registro como atributo de clase
+    (`name = "iou"`). Las clases padre aceptan ahora `name` tanto en la clase
+    como en el constructor.
+  - **Se recupera `Evaluator`**, que la simplificación había eliminado cuando
+    era un esqueleto. Implementa la agregación global de las métricas por
+    objetos y reconoce esas métricas por su nombre (`"object_precision"`...):
+    si los ids hubieran pasado a ser el nombre de la clase, esa agregación
+    habría dejado de funcionar sin dar error. `pipeline._evaluar` delega en él.
+  - Los seis YAML de `configs/experiments/` pasan a ser funciones de
+    `main.py` con los mismos ids. Sus comentarios, con los resultados de las
+    comparaciones por fold, se copian literalmente en los docstrings.
+  - Los tests construyen las clases directamente en vez de usar
+    `SEGMENTERS.create`. Los 42 tests de segmentación pasan igual que en
+    `develop`.
+- **Pendiente — decisión del equipo:** conviven dos esquemas de partición.
+  - `configs/folds_manzanas.json`: 5 folds de imágenes consecutivas sobre las
+    100 imágenes, y un "test externo" reservado para el final. Con él se
+    hicieron todas las comparaciones de `main.py`.
+  - `configs/split.json` + `configs/folds.json` (generados por
+    `scripts/make_split.py`): 80 imágenes de dev con 4 folds por bloques
+    barajados y 20 de test sacadas de las mismas 100.
+
+  `pipeline.py` apunta hoy al segundo (`FOLDS_PATH`). Si existe un conjunto de
+  test externo de verdad (aparte de las 100 imágenes), el primer esquema
+  aprovecha más datos para ajustar; si no, el segundo es el que reserva un
+  test. Hay que elegir uno y dejar el otro fuera, o los resultados de la
+  memoria saldrán de particiones distintas.
