@@ -1,0 +1,76 @@
+"""Crecimiento de regiones por similitud local en Lab."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import cv2
+import numpy as np
+
+from apple_seg.core.registry import SEGMENTERS
+from apple_seg.core.types import Image, Mask
+from apple_seg.segmentation.base import Segmenter
+from apple_seg.segmentation.threshold_hsv import UmbralHSV
+
+
+def _distancias_vecinos(lab: Image) -> tuple[np.ndarray, np.ndarray]:
+    """Distancia euclídea al cuadrado entre vecinos horizontales y verticales."""
+    colores = lab.astype(np.int32)
+    horizontal = colores[:, 1:] - colores[:, :-1]
+    vertical = colores[1:] - colores[:-1]
+    return (
+        np.einsum("ijk,ijk->ij", horizontal, horizontal),
+        np.einsum("ijk,ijk->ij", vertical, vertical),
+    )
+
+
+def _alcanzables(
+    semillas: Mask,
+    horizontal: np.ndarray,
+    vertical: np.ndarray,
+    tolerancia: float,
+) -> Mask:
+    """Marca los píxeles unidos a alguna semilla por vecinos similares."""
+    alto, ancho = semillas.shape
+    malla = np.zeros((2 * alto - 1, 2 * ancho - 1), dtype=np.uint8)
+    # Las posiciones pares representan píxeles. Entre ellas hay un enlace
+    # abierto cuando la diferencia Lab de los dos vecinos pasa el umbral.
+    malla[::2, ::2] = 1
+    limite = tolerancia * tolerancia
+    malla[::2, 1::2] = horizontal <= limite
+    malla[1::2, ::2] = vertical <= limite
+
+    total, etiquetas = cv2.connectedComponents(malla, connectivity=4)
+    grupos = etiquetas[::2, ::2]
+    alcanzados = np.zeros(total, dtype=bool)
+    alcanzados[grupos[semillas]] = True
+    return alcanzados[grupos]
+
+
+@SEGMENTERS.register("crecimiento_regiones")
+class CrecimientoRegiones(Segmenter):
+    """Propaga las semillas HSV hacia vecinos similares en el Lab de OpenCV.
+
+    La tolerancia limita la distancia entre dos vecinos directos. Una cadena
+    de diferencias pequeñas puede alcanzar un color distinto al de la semilla.
+    """
+
+    def __init__(
+        self,
+        rangos: Sequence[Sequence[Sequence[int]]],
+        tolerancia: float = 4,
+        **kwargs,
+    ) -> None:
+        if not np.isfinite(tolerancia) or tolerancia < 0:
+            raise ValueError("La tolerancia debe ser finita y no negativa.")
+        self.umbral_hsv = UmbralHSV(rangos)
+        self.tolerancia = float(tolerancia)
+        super().__init__(rangos=self.umbral_hsv.rangos, tolerancia=self.tolerancia, **kwargs)
+
+    def segment(self, image: Image) -> Mask:
+        semillas = self.umbral_hsv.segment(image)
+        if not semillas.any():
+            return semillas
+        lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+        horizontal, vertical = _distancias_vecinos(lab)
+        return _alcanzables(semillas, horizontal, vertical, self.tolerancia)
