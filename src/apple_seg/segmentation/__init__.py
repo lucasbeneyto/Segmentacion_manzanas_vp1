@@ -5,21 +5,23 @@ los píxeles de manzana. Solo se emplean técnicas clásicas de visión por
 computador, las estudiadas en la asignatura.
 
 Clase padre del bloque: `Segmenter`.
-Refinamiento opcional posterior: `postprocess.MaskRefiner` (morfología,
-filtrado por forma, ...), que forma parte de este bloque porque opera sobre
-máscaras, no sobre imágenes.
+Refinamiento opcional posterior: `MaskRefiner` (morfología, filtrado por
+forma, ...), que forma parte de este bloque porque opera sobre máscaras, no
+sobre imágenes.
 
-Los módulos con los segmentadores reales los añade el equipo; cada uno se
-registra solo con el decorador @SEGMENTERS.register y debe importarse aquí
-abajo para que el registro lo conozca. `EJEMPLO_segmentador.py` es la plantilla
-a copiar; no forma parte del sistema final.
+Segmentadores disponibles:
+    threshold      : UmbralFijo, Otsu (canal a* de Lab)
+    threshold_hsv  : UmbralHSV
+    kmeans         : KMeansLab
+    region_growing : CrecimientoRegiones
+    watershed      : WatershedHSV
+    mean_shift     : MeanShiftLab
+
+Los segmentadores nuevos van en módulos de esta carpeta y se usan
+importándolos desde `main.py`. `EJEMPLO_segmentador.py` es la plantilla a
+copiar; no forma parte del sistema final.
 """
 
-from apple_seg.segmentation.base import Segmenter
-from apple_seg.segmentation.postprocess import MaskRefiner, RefinementChain
+from apple_seg.segmentation.base import MaskRefiner, Segmenter
 
-# Los imports siguientes existen por su efecto colateral: registrar componentes.
-# Añade aquí una línea por cada módulo nuevo de segmentadores.
-from apple_seg.segmentation import EJEMPLO_segmentador  # noqa: F401
-
-__all__ = ["Segmenter", "MaskRefiner", "RefinementChain"]
+__all__ = ["Segmenter", "MaskRefiner"]
