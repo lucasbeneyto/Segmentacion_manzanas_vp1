@@ -7,13 +7,11 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
 from apple_seg.segmentation.threshold_hsv import UmbralHSV
 
 
-@SEGMENTERS.register("kmeans_lab")
 class KMeansLab(Segmenter):
     """Agrupa píxeles por color y conserva grupos con suficiente apoyo HSV.
 

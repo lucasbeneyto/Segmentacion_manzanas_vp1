@@ -7,13 +7,11 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
 from apple_seg.segmentation.threshold_hsv import UmbralHSV
 
 
-@SEGMENTERS.register("watershed_hsv")
 class WatershedHSV(Segmenter):
     """Separa las regiones candidatas mediante marcadores internos.
 

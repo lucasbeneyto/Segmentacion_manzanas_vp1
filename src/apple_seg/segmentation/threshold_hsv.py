@@ -7,12 +7,10 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
 
 
-@SEGMENTERS.register("umbral_hsv")
 class UmbralHSV(Segmenter):
     """Marca los píxeles que pertenecen a cualquiera de los rangos HSV.
 

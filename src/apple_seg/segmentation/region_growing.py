@@ -7,7 +7,6 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
 from apple_seg.segmentation.threshold_hsv import UmbralHSV
@@ -56,7 +55,6 @@ def _alcanzables(
     return alcanzados[grupos]
 
 
-@SEGMENTERS.register("crecimiento_regiones")
 class CrecimientoRegiones(Segmenter):
     """Propaga las semillas HSV hacia vecinos similares en el Lab de OpenCV.
 

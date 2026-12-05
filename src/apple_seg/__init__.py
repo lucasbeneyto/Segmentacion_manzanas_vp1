@@ -7,15 +7,16 @@ por el pipeline:
 
     data  ->  preprocessing  ->  segmentation  ->  evaluation  ->  reporting
 
-Cada bloque expone una clase padre (contrato) y N implementaciones concretas que
-se registran por nombre, de forma que un experimento se define por completo desde
-un fichero YAML sin tocar el código del pipeline.
+Cada bloque expone una clase padre (contrato) y N implementaciones concretas. Un
+experimento se define en `main.py` como listas de objetos (M preprocesadores,
+N segmentadores, K métricas) y `pipeline.cross_validate` evalúa las M x N
+combinaciones.
 
 Clases padre del contrato:
-    - preprocessing.Preprocessor
-    - segmentation.Segmenter
-    - evaluation.Metric
     - data.ImageLoader
+    - preprocessing.Preprocessor
+    - segmentation.Segmenter (y MaskRefiner)
+    - evaluation.Metric
 """
 
 __version__ = "0.1.0"

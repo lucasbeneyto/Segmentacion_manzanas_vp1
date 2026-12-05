@@ -1,13 +1,12 @@
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import METRICS
 from apple_seg.core.types import Mask
 from apple_seg.evaluation.base import Metric
 
 
-@METRICS.register("hausdorff")
 class Hausdorff(Metric):
+    name = "hausdorff"
     higher_is_better = False
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:

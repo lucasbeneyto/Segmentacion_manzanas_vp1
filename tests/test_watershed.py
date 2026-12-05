@@ -4,8 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from apple_seg.core.registry import SEGMENTERS
-import apple_seg.segmentation  # noqa: F401
+from apple_seg.segmentation.watershed import WatershedHSV
 
 
 RANGOS_ROJO = [[[0, 130, 180], [10, 255, 255]], [[170, 130, 180], [179, 255, 255]]]
@@ -16,7 +15,7 @@ def test_watershed_separa_dos_frutos_que_hsv_une():
     cv2.circle(imagen, (27, 35), 18, (0, 0, 220), -1)
     cv2.circle(imagen, (61, 35), 18, (0, 0, 235), -1)
     original = imagen.copy()
-    segmentador = SEGMENTERS.create("watershed_hsv", rangos=RANGOS_ROJO)
+    segmentador = WatershedHSV(rangos=RANGOS_ROJO)
     candidata = segmentador.umbral_hsv.predict(imagen)
     total, _ = cv2.connectedComponents(candidata.astype(np.uint8))
     assert total == 2  # Fondo y un solo componente HSV.
@@ -36,7 +35,7 @@ def test_watershed_conserva_marcador_de_un_fruto_pequeno_junto_al_borde():
     imagen = np.zeros((68, 80, 3), dtype=np.uint8)
     cv2.circle(imagen, (30, 34), 19, (0, 0, 225), -1)
     cv2.circle(imagen, (1, 3), 2, (0, 0, 225), -1)
-    segmentador = SEGMENTERS.create("watershed_hsv", rangos=RANGOS_ROJO, fraccion_distancia=0.85)
+    segmentador = WatershedHSV(rangos=RANGOS_ROJO, fraccion_distancia=0.85)
 
     etiquetas = segmentador.segment_instances(imagen)
     assert etiquetas[3, 1] > 0 and etiquetas[34, 30] > 0
@@ -45,7 +44,7 @@ def test_watershed_conserva_marcador_de_un_fruto_pequeno_junto_al_borde():
 
 def test_watershed_sin_candidatos_devuelve_fondo():
     imagen = np.full((3, 4, 3), 127, dtype=np.uint8)
-    segmentador = SEGMENTERS.create("watershed_hsv", rangos=RANGOS_ROJO)
+    segmentador = WatershedHSV(rangos=RANGOS_ROJO)
 
     np.testing.assert_array_equal(segmentador.predict(imagen), np.zeros((3, 4), dtype=bool))
 
@@ -53,4 +52,4 @@ def test_watershed_sin_candidatos_devuelve_fondo():
 @pytest.mark.parametrize("fraccion", [0, -0.5, 1.1, float("nan")])
 def test_watershed_rechaza_fracciones_invalidas(fraccion):
     with pytest.raises(ValueError, match="fracción"):
-        SEGMENTERS.create("watershed_hsv", rangos=RANGOS_ROJO, fraccion_distancia=fraccion)
+        WatershedHSV(rangos=RANGOS_ROJO, fraccion_distancia=fraccion)

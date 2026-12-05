@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from apple_seg.core.registry import SEGMENTERS
+from apple_seg.segmentation.region_growing import CrecimientoRegiones
 from apple_seg.segmentation.region_growing import _alcanzables, _distancias_vecinos
 
 
@@ -39,7 +39,7 @@ def test_crecimiento_extiende_hsv_a_un_vecino_parecido():
     original = imagen.copy()
     lab = cv2.cvtColor(imagen, cv2.COLOR_BGR2LAB).astype(np.int32)
     tolerancia = float(np.ceil(np.linalg.norm(lab[0, 0] - lab[0, 1])))
-    segmentador = SEGMENTERS.create("crecimiento_regiones", rangos=RANGOS_ROJO, tolerancia=tolerancia)
+    segmentador = CrecimientoRegiones(rangos=RANGOS_ROJO, tolerancia=tolerancia)
 
     prediccion = segmentador.predict(imagen)
     assert prediccion.dtype == np.bool_
@@ -49,7 +49,7 @@ def test_crecimiento_extiende_hsv_a_un_vecino_parecido():
 
 def test_crecimiento_sin_semillas_devuelve_fondo():
     imagen = np.full((2, 3, 3), 127, dtype=np.uint8)
-    segmentador = SEGMENTERS.create("crecimiento_regiones", rangos=RANGOS_ROJO)
+    segmentador = CrecimientoRegiones(rangos=RANGOS_ROJO)
 
     np.testing.assert_array_equal(segmentador.predict(imagen), np.zeros((2, 3), dtype=bool))
 
@@ -57,4 +57,4 @@ def test_crecimiento_sin_semillas_devuelve_fondo():
 @pytest.mark.parametrize("tolerancia", [-1, float("inf"), float("nan")])
 def test_crecimiento_rechaza_tolerancias_invalidas(tolerancia):
     with pytest.raises(ValueError, match="tolerancia"):
-        SEGMENTERS.create("crecimiento_regiones", rangos=RANGOS_ROJO, tolerancia=tolerancia)
+        CrecimientoRegiones(rangos=RANGOS_ROJO, tolerancia=tolerancia)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import cv2
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import GrayImage, Image, Mask
 from apple_seg.segmentation.base import Segmenter
 
@@ -14,7 +13,6 @@ def _lab_a_channel(image: Image) -> GrayImage:
     return cv2.cvtColor(image, cv2.COLOR_BGR2LAB)[:, :, 1]
 
 
-@SEGMENTERS.register("umbral_fijo")
 class UmbralFijo(Segmenter):
     """Selecciona a* > umbral, o a* <= umbral si invertir es True.
 
@@ -37,7 +35,6 @@ class UmbralFijo(Segmenter):
         return canal > self.umbral
 
 
-@SEGMENTERS.register("otsu")
 class Otsu(Segmenter):
     """Calcula el umbral sobre a* en cada imagen.
 
