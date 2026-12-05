@@ -1,13 +1,13 @@
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import METRICS
 from apple_seg.core.types import Mask
 from apple_seg.evaluation.base import Metric, confusion_objetos
 
 
-@METRICS.register("object_precision")
 class ObjectPrecision(Metric):
+    name = "object_precision"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
         verdaderos_positivos, falsos_positivos, _, _ = confusion_objetos(
             mascara_predicha, mascara_original
@@ -23,8 +23,9 @@ class ObjectPrecision(Metric):
         return verdaderos_positivos / total
 
 
-@METRICS.register("object_recall")
 class ObjectRecall(Metric):
+    name = "object_recall"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
         verdaderos_positivos, _, falsos_negativos, _ = confusion_objetos(
             mascara_predicha, mascara_original
@@ -40,8 +41,9 @@ class ObjectRecall(Metric):
         return verdaderos_positivos / total
 
 
-@METRICS.register("object_f1")
 class ObjectF1(Metric):
+    name = "object_f1"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
         (verdaderos_positivos, falsos_positivos, falsos_negativos, _) = (
             confusion_objetos(mascara_predicha, mascara_original)
@@ -57,8 +59,9 @@ class ObjectF1(Metric):
         return 2 * verdaderos_positivos / total
 
 
-@METRICS.register("panoptic_quality")
 class PanopticQuality(Metric):
+    name = "panoptic_quality"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
         (verdaderos_positivos, falsos_positivos, falsos_negativos, valores_iou) = (
             confusion_objetos(mascara_predicha, mascara_original, umbral=0.5)
@@ -75,8 +78,8 @@ class PanopticQuality(Metric):
         return sum(valores_iou) / total
 
 
-@METRICS.register("count_error")
 class CountError(Metric):
+    name = "count_error"
     higher_is_better = False
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:

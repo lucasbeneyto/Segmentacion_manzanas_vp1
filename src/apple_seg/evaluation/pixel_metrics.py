@@ -1,11 +1,11 @@
-from apple_seg.core.registry import METRICS
 from apple_seg.core.types import Mask
 from apple_seg.evaluation.base import Metric, confusion
 
 
 # Exactitud
-@METRICS.register("accuracy")
 class Accuracy(Metric):
+    name = "accuracy"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.
@@ -33,8 +33,9 @@ class Accuracy(Metric):
 
 
 # Precisión
-@METRICS.register("precision")
 class Precision(Metric):
+    name = "precision"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.
@@ -57,8 +58,9 @@ class Precision(Metric):
 
 
 # Sensibilidad
-@METRICS.register("recall")
 class Recall(Metric):
+    name = "recall"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.
@@ -81,8 +83,8 @@ class Recall(Metric):
 
 
 # Tasa de falsos positivos
-@METRICS.register("fpr")
 class FPR(Metric):
+    name = "fpr"
     higher_is_better = False
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
@@ -107,8 +109,9 @@ class FPR(Metric):
 
 
 # Especificidad
-@METRICS.register("specificity")
 class Specificity(Metric):
+    name = "specificity"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.
@@ -135,8 +138,9 @@ class Specificity(Metric):
 
 
 # Intersección sobre unión
-@METRICS.register("iou")
 class IoU(Metric):
+    name = "iou"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.
@@ -161,8 +165,9 @@ class IoU(Metric):
 
 
 # Coeficiente de Dice
-@METRICS.register("dice")
 class Dice(Metric):
+    name = "dice"
+
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
         # Ambas máscaras vacías.

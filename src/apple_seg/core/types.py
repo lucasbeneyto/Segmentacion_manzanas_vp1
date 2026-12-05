@@ -60,6 +60,8 @@ class Prediction:
         preprocessor_id: Identificador de la cadena de preprocesado utilizada.
         segmenter_id: Identificador del segmentador utilizado.
         runtime_s: Tiempo de cómputo (preproceso + segmentación) en segundos.
+        fold: Índice del fold de validación cruzada del que sale la predicción.
+            None en la pasada final sobre `test`, que no pertenece a ningún fold.
         intermediate: Imágenes intermedias opcionales para figuras cualitativas
             (p. ej. {"preprocessed": img, "raw_mask": m}). No se usa en métricas.
     """
@@ -69,6 +71,7 @@ class Prediction:
     preprocessor_id: str
     segmenter_id: str
     runtime_s: float = 0.0
+    fold: int | None = None
     intermediate: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property

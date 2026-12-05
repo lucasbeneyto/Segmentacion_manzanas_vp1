@@ -1,18 +1,20 @@
 """EJEMPLO — plantilla de un segmentador y de un refinador de máscara.
 NO forma parte del sistema final.
 
-Este fichero existe solo para enseñar cómo se implementan y se registran un
-`Segmenter` y un `MaskRefiner`. Las técnicas que aplican (umbral fijo sobre el
+Este fichero existe solo para enseñar cómo se implementan un `Segmenter` y
+un `MaskRefiner`. Las técnicas que aplican (umbral fijo sobre el
 canal rojo, y apertura morfológica) son deliberadamente triviales: no son una
 propuesta de método para el proyecto.
 
 Para crear un segmentador real:
     1. Copia este fichero con el nombre de la familia de métodos
        (p. ej. `color_threshold.py`).
-    2. Cambia el nombre de registro y el de la clase.
+    2. Cambia el nombre de la clase.
     3. Implementa `segment` respetando el contrato (ver README, sección 4.3).
     4. Si el método necesita estimar parámetros a partir de imágenes,
        impleméntalo en `fit` y declara `requires_fit = True`.
+    5. Impórtalo en `main.py` y añádelo a la lista de segmentadores de un
+       experimento.
 """
 
 from __future__ import annotations
@@ -22,13 +24,10 @@ from typing import Iterable
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask, Sample
-from apple_seg.segmentation.base import Segmenter
-from apple_seg.segmentation.postprocess import MaskRefiner
+from apple_seg.segmentation.base import MaskRefiner, Segmenter
 
 
-@SEGMENTERS.register("ejemplo_umbral_rojo")
 class EjemploSegmentador(Segmenter):
     """EJEMPLO: marca como manzana los píxeles con canal R por encima de un umbral.
 
@@ -53,17 +52,16 @@ class EjemploSegmentador(Segmenter):
         return canal_rojo > self.umbral
 
 
-@SEGMENTERS.register("ejemplo_umbral_rojo_ajustable")
 class EjemploSegmentadorConAjuste(Segmenter):
     """EJEMPLO: igual que el anterior, pero estimando el umbral a partir de datos.
 
     Muestra cómo se usa `fit` para los métodos que necesitan ajustar parámetros.
-    El runner llama a `fit` UNA sola vez y SOLO con el split `dev`; usar `test`
-    para ajustar invalidaría los resultados.
+    El pipeline llama a `fit` sobre una copia nueva del segmentador en cada
+    fold, con las muestras de `train` ya preprocesadas. Nunca con `test`.
 
     Args:
-        percentil: Percentil del canal rojo de los píxeles de manzana del split
-            de desarrollo que se toma como umbral.
+        percentil: Percentil del canal rojo de los píxeles de manzana de las
+            muestras de ajuste que se toma como umbral.
     """
 
     requires_fit = True
@@ -99,8 +97,8 @@ class EjemploRefinador(MaskRefiner):
         ksize: Lado del elemento estructurante elíptico.
     """
 
-    def __init__(self, ksize: int = 5) -> None:
-        super().__init__(ksize=ksize)
+    def __init__(self, ksize: int = 5, **kwargs) -> None:
+        super().__init__(ksize=ksize, **kwargs)
         self.ksize = ksize
 
     def apply(self, mask: Mask) -> Mask:

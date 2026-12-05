@@ -7,14 +7,12 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from apple_seg.core.registry import SEGMENTERS
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
 from apple_seg.segmentation.region_growing import _componentes_vecinos, _distancias_vecinos
 from apple_seg.segmentation.threshold_hsv import UmbralHSV
 
 
-@SEGMENTERS.register("mean_shift_lab")
 class MeanShiftLab(Segmenter):
     """Agrupa píxeles vecinos que convergen a colores Lab parecidos.
 
