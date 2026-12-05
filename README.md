@@ -53,8 +53,7 @@ Proyecto_VP_segmentacion/
 ├── pyproject.toml / requirements.txt
 ├── configs/
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
-│   ├── folds.json               folds {train, val} dentro de dev (idem)
-│   └── folds_manzanas.json      5 folds sobre las 100 imágenes (comparaciones ya hechas)
+│   └── folds.json               folds {train, val} dentro de dev (idem)
 ├── data/                        dataset (no versionado) — ver data/README.md
 ├── docs/                        guion de la memoria y registro de decisiones
 ├── notebooks/                   exploración y depuración puntual

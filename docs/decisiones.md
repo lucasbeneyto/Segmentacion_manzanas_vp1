@@ -258,7 +258,8 @@ Formato: una entrada por decisión.
   - Los tests construyen las clases directamente en vez de usar
     `SEGMENTERS.create`. Los 42 tests de segmentación pasan igual que en
     `develop`.
-- **Pendiente — decisión del equipo:** conviven dos esquemas de partición.
+- **Pendiente — decisión del equipo** (resuelto el 2026-12-05, ver entrada
+  siguiente): conviven dos esquemas de partición.
   - `configs/folds_manzanas.json`: 5 folds de imágenes consecutivas sobre las
     100 imágenes, y un "test externo" reservado para el final. Con él se
     hicieron todas las comparaciones de `main.py`.
@@ -271,3 +272,30 @@ Formato: una entrada por decisión.
   aprovecha más datos para ajustar; si no, el segundo es el que reserva un
   test. Hay que elegir uno y dejar el otro fuera, o los resultados de la
   memoria saldrán de particiones distintas.
+
+---
+
+### 2026-12-05 — Partición definitiva: dev/test interno sobre las 100 imágenes
+
+- **Contexto:** existe un test externo, pero no se puede usar hasta el día de la
+  evaluación. La memoria se entrega antes, así que necesita una estimación de
+  generalización que no dependa de él.
+- **Alternativas consideradas:** (a) `configs/folds_manzanas.json`: 5 folds
+  sobre las 100 imágenes, sin test interno; (b) `configs/split.json` +
+  `configs/folds.json`: 80 imágenes de dev con 4 folds por bloques y 20 de
+  test interno.
+- **Decisión:** (b). Se elimina `configs/folds_manzanas.json`.
+- **Motivo:** con (a), el único número disponible para la memoria sería el de
+  validación cruzada, que está sesgado al alza porque es el mismo con el que se
+  eligieron los parámetros (p. ej., la mejor de 1.008 combinaciones HSV). Con
+  (b), las 20 imágenes de test interno dan una estimación sin ese sesgo antes de
+  la evaluación, y el test externo la confirma después.
+- **Consecuencia — recalibración:** los parámetros elegidos hasta ahora (rangos
+  HSV calibrados, K y apoyo de K-means, fracción de Watershed, tolerancia de
+  crecimiento de regiones, radios y apoyo de Mean Shift) se calibraron con las
+  100 imágenes, incluidas las 20 que ahora son test interno
+  (`img_000..004`, `img_015..019`, `img_035..044`). Medirlos sobre ellas daría
+  un resultado contaminado. Se recalibran solo con las 80 de dev, usando los 4
+  folds de `configs/folds.json`, en el mismo orden en que se hizo la primera
+  vez: primero los rangos HSV, de los que dependen los demás métodos. Las
+  cifras de los docstrings de `main.py` quedan como históricas hasta entonces.
