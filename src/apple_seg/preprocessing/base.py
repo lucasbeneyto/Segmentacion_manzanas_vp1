@@ -91,11 +91,25 @@ class Chain(Preprocessor):
         self.steps = list(steps)
 
     def apply(self, image: Image) -> Image:
-        raise NotImplementedError
+        """Aplica los pasos en orden. La cadena vacía devuelve la imagen tal cual.
+
+        Comprueba el contrato después de cada paso: si uno cambia la forma o el
+        tipo, el error dice cuál ha sido, en vez de fallar más adelante en el
+        segmentador con un mensaje que no apunta a la causa.
+        """
+        for paso in self.steps:
+            salida = paso(image)
+            if salida.shape != image.shape or salida.dtype != image.dtype:
+                raise ValueError(
+                    f"El paso '{paso.id}' de la cadena '{self.id}' rompe el contrato: "
+                    f"recibe {image.shape} {image.dtype} y devuelve {salida.shape} {salida.dtype}."
+                )
+            image = salida
+        return image
 
     def get_params(self) -> dict[str, Any]:
-        """Parámetros de todos los pasos, anidados por posición."""
-        raise NotImplementedError
+        """Parámetros de todos los pasos, en orden."""
+        return {"steps": [{"id": paso.id, **paso.get_params()} for paso in self.steps]}
 
     @property
     def id(self) -> str:
