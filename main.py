@@ -52,8 +52,12 @@ from apple_seg.segmentation.watershed import WatershedHSV  # noqa: E402
 #
 # Los experimentos de segmentación (umbral_hsv ... mean_shift_lab) venían de los
 # YAML de configs/experiments/. Los comentarios con los resultados se copian tal
-# cual: son las cifras de las comparaciones internas que se hicieron con la
-# partición de configs/folds_manzanas.json (5 folds sobre las 100 imágenes).
+# cual, pero son CIFRAS HISTÓRICAS: salen de una partición ya eliminada
+# (configs/folds_manzanas.json, 5 folds sobre las 100 imágenes), que incluía las
+# 20 imágenes que hoy son test interno. Tanto esas cifras como los parámetros
+# elegidos con ellas (en particular RANGOS_HSV_CALIBRADO) están PENDIENTES DE
+# RECALIBRAR solo con las 80 imágenes de dev y los 4 folds de configs/folds.json.
+# Ver docs/decisiones.md, entrada 2026-12-05.
 
 
 def metricas_por_defecto() -> list:
@@ -71,7 +75,8 @@ def metricas_por_defecto() -> list:
 
 
 # Rangos HSV calibrados (ver experimento_umbral_hsv). Son la máscara candidata
-# de K-means, Watershed, crecimiento de regiones y Mean Shift.
+# de K-means, Watershed, crecimiento de regiones y Mean Shift. PENDIENTES DE
+# RECALIBRAR: se eligieron mirando también las imágenes que hoy son test.
 RANGOS_HSV_CALIBRADO = [
     [[0, 130, 180], [32, 255, 255]],
     [[160, 130, 180], [179, 255, 255]],
@@ -102,6 +107,8 @@ def experimento_ejemplo() -> dict:
 
 def experimento_umbral_hsv() -> dict:
     """Umbral HSV: configuración inicial frente a la calibrada.
+
+    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
 
     # Experimento con imagen original y sin refinado.
     # Selección de rangos con las 100 imágenes de dataset_manzanas.zip.
@@ -156,6 +163,8 @@ def experimento_umbrales_lab() -> dict:
 def experimento_kmeans_lab() -> dict:
     """K-means en Lab con apoyo HSV, para K = 3, 5 y 8.
 
+    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
+
     # Comparación interna en los cinco folds de configs/folds_manzanas.json.
     # Imágenes originales, sin refinado. El test externo se reserva para el final.
     # Se usaron los mismos rangos HSV en la referencia y en los tres K.
@@ -187,6 +196,8 @@ def experimento_kmeans_lab() -> dict:
 def experimento_watershed() -> dict:
     """Watershed con marcadores sobre la máscara HSV calibrada.
 
+    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
+
     # Comparación interna en los cinco folds de configs/folds_manzanas.json.
     # Imágenes originales. La máscara candidata es HSV calibrado.
     # La fracción de distancia se aplica al máximo de cada componente candidato.
@@ -216,6 +227,8 @@ def experimento_watershed() -> dict:
 def experimento_crecimiento_regiones() -> dict:
     """Crecimiento de regiones en Lab a partir de las semillas HSV.
 
+    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
+
     # Comparación interna en los cinco folds de configs/folds_manzanas.json.
     # Imágenes originales, sin refinado. El test externo se reserva para el final.
     # Semillas: misma máscara HSV calibrada que la referencia.
@@ -244,6 +257,8 @@ def experimento_crecimiento_regiones() -> dict:
 
 def experimento_mean_shift_lab() -> dict:
     """Mean Shift piramidal en Lab con apoyo HSV.
+
+    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
 
     # Comparación interna en los cinco folds de configs/folds_manzanas.json.
     # Imágenes originales, sin refinado. El test externo se reserva para el final.
