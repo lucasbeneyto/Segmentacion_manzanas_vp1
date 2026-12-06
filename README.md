@@ -49,7 +49,7 @@ ficheros de configuración ni registro de componentes; ver
 ```
 Proyecto_VP_segmentacion/
 ├── README.md                    ← este contrato
-├── main.py                      define los experimentos y lanza el pipeline
+├── main.py                      espacios de búsqueda y comandos optimizar / comparar / test
 ├── pyproject.toml / requirements.txt
 ├── configs/
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
@@ -69,6 +69,7 @@ Proyecto_VP_segmentacion/
 │   ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
 │   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
 │   ├── pipeline.py     cross_validate(), final_test()
+│   ├── optimizacion.py búsqueda de hiperparámetros con Optuna
 │   └── reporting.py    tablas y figuras de la memoria
 └── tests/              test_contracts.py verifica automáticamente este README
 ```
@@ -297,7 +298,8 @@ La selección automática usa por defecto su **media armónica**:
 `H = 2 * IoU * Object F1 global / (IoU + Object F1 global)`, con `H = 0` si ambas son cero.
 Se usan los valores sin redondear. En caso de empate, gana el mayor mínimo entre ambas
 métricas y, si persiste, se ordena por los identificadores de la combinación.
-Para cambiar el criterio de todas las etapas, edita `CRITERIO_SELECCION` en `main.py`:
+Para cambiar el criterio (de la búsqueda con Optuna y de la comparación final), edita
+`CRITERIO_SELECCION` en `main.py`:
 `"iou"` usa el IoU medio entre folds, `"object_f1"` el F1 global de los recuentos
 acumulados y `"media_armonica"` combina ambos. Se mantienen las once métricas y las
 tres clasificaciones, independientemente del criterio elegido.
@@ -318,7 +320,7 @@ configuraciones, la desviación que se reporta es la que hay **entre folds**, no
 imágenes: son números distintos y solo el primero dice si una configuración es
 estable (`reporting.tabla_cv`).
 
-En los experimentos por etapas se calculan las once métricas. `reporting.clasificaciones_cv`
+En la comparación final se calculan las once métricas. `reporting.clasificaciones_cv`
 devuelve tres tablas completas: por IoU medio entre folds, por Object F1 global y por
 media armónica. La consola muestra los diez primeros de cada tabla.
 Las tablas conservan las medias y desviaciones entre folds y añaden los totales TP, FP y FN
@@ -366,14 +368,24 @@ de lanzar nada.
 `apple_seg.pipeline` tiene **dos funciones, una por fase de la metodología**:
 
 1. **`cross_validate(nombre, preprocesadores, segmentadores, metricas)`** — para cada
-   fold de `configs/folds.json` y cada una de las **M × N** combinaciones: copia el
-   segmentador, lo ajusta (`fit`) sobre el `train` del fold ya preprocesado, y evalúa
-   las **K** métricas sobre su `val`. Sirve para **elegir**. No toca `test`.
+   fold de `configs/folds.json` y cada una de las **M × N** combinaciones (o, con
+   `pares=`, de una lista de parejas concretas): copia el segmentador, lo ajusta
+   (`fit`) sobre el `train` del fold ya preprocesado, y evalúa las **K** métricas sobre
+   su `val`. Sirve para **elegir**. No toca `test`.
 2. **`final_test(nombre, preprocesador, segmentador, metricas)`** — la combinación
    elegida se reajusta sobre `dev` entero y se mide **una sola vez** sobre `test`.
 
 Que sean dos funciones separadas hace imposible mirar `test` por accidente mientras se
 compara.
+
+**Búsqueda de hiperparámetros** (`apple_seg.optimizacion`, Optuna). Cada método de
+segmentación tiene su propio estudio, que busca **a la vez** el preprocesado, los
+parámetros del método (umbrales incluidos) y el refinado, con los espacios de búsqueda
+definidos en `main.py`. Optimiza `CRITERIO_SELECCION` con la misma validación cruzada,
+calculando solo las métricas del criterio para ir rápido; los intentos claramente
+peores se podan tras cada fold. Los estudios se guardan en `results/optuna/estudios.db`
+y se pueden interrumpir y reanudar. Después, `comparar` reevalúa los mejores intentos
+de cada método con `cross_validate` y las once métricas, y elige el ganador.
 
 Garantías que no deben romperse al implementarlo:
 
@@ -417,37 +429,35 @@ python scripts/make_split.py
 # 4. Exploración del dataset (histogramas de color → rangos iniciales de umbrales)
 python scripts/explore_dataset.py
 
-# 5. Búsqueda por etapas (validación cruzada en dev; mira val, nunca test).
-#    Cada etapa elige sola a sus finalistas a partir de los resultados guardados
-#    de la anterior, así que se lanzan en este orden:
-python main.py etapa0_hsv          # rangos HSV
-python main.py etapa0              # cada segmentador solo
-python main.py etapa0_mean_shift   # opcional, lento
-python main.py etapa1              # refinado de la máscara
-python main.py etapa2              # preprocesado
-python main.py etapa3              # pares de preprocesadores
-python main.py etapa4              # combinación conjunta de finalistas
+# 5. Búsqueda de hiperparámetros con Optuna: un estudio por método (horas; reanudable).
+#    Mira solo val dentro de dev. Interrumpir y relanzar el mismo comando continúa.
+python main.py optimizar                        # 300 intentos por método, los 7 métodos
+python main.py optimizar --metodos hsv kmeans --intentos 500
 
+# 6. Comparación final: los mejores intentos de cada método, con las 11 métricas.
+#    Imprime las tres clasificaciones y guarda el ganador en results/runs/comparacion/.
+python main.py comparar
+
+# 7. Medida final, UNA vez, con el ganador (se niega a repetirse sin --forzar)
+python main.py test
+
+# Pruebas rápidas: --limit N usa N imágenes por partición, en estudios y carpetas aparte
+python main.py optimizar --limit 2 --intentos 5 && python main.py comparar --limit 2
 python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
-# --limit N (> 0) guarda en results/runs/<etapa>_limit_N/ y no sobrescribe la etapa completa.
-# Las etapas rechazan resultados limitados, incompletos o incompatibles.
 
-# 6. Medida final, UNA vez, con la combinación ganadora de etapa4
-python main.py etapa4 --fase test --ganador <preprocesador_id>+<segmentador_id>
-
-# 7. Pruebas (incluye la verificación automática de este contrato)
+# 8. Pruebas (incluye la verificación automática de este contrato)
 pytest
 ```
 
-Desde un notebook: `from main import main; main("etapa0_hsv")`.
+Desde un notebook: `from main import main; main(["comparar", "--limit", "2"])`.
 
-Para ver el resumen de IoU de una etapa desde un notebook:
+Para ver el resumen de IoU de la comparación desde un notebook:
 
 ```python
 import pandas as pd
 from apple_seg.reporting import tabla_cv
 from apple_seg.evaluation.pixel_metrics import IoU
-tabla_cv(pd.read_csv("results/runs/etapa0/metrics.csv"), metrica_principal=IoU())
+tabla_cv(pd.read_csv("results/runs/comparacion/metrics.csv"), metrica_principal=IoU())
 ```
 
 ---
@@ -484,9 +494,10 @@ están disponibles. Los ficheros `EJEMPLO_*` sirven de plantilla.
 | `preprocessing` | ✅ | ✅ `Chain` y los 7 preprocesadores |
 | `segmentation` | ✅ | ✅ 7 segmentadores, `RefinerChain` y 6 refinadores |
 | `evaluation` | ✅ | ✅ 11 métricas + `Evaluator` |
-| `pipeline.py` | ✅ | ✅ `cross_validate` · ⬜ `final_test` |
+| `pipeline.py` | ✅ | ✅ `cross_validate` (producto o parejas) y `final_test` |
+| `optimizacion.py` | ✅ | ✅ estudios de Optuna reanudables, con poda |
 | `reporting.py` | ✅ | ✅ `tabla_cv` y 3 clasificaciones · ⬜ otras tablas y figuras |
-| `main.py` | ✅ | ✅ búsqueda por etapas (`etapa0_hsv` … `etapa4`) |
+| `main.py` | ✅ | ✅ espacios de búsqueda de los 7 métodos y comandos `optimizar`, `comparar`, `test` |
 
-La búsqueda por etapas se puede lanzar cuando el dataset esté disponible en `data/raw/`.
-Quedan pendientes `final_test` y las figuras de `reporting.py`.
+Todo el flujo está listo para ejecutarse. Quedan pendientes las figuras de
+`reporting.py` y adaptar el notebook de resultados a la comparación final.

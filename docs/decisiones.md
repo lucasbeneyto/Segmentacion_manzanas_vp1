@@ -440,3 +440,49 @@ Formato: una entrada por decisión.
 - **Consecuencia operativa:** las ejecuciones con `--limit` se guardan aparte; ni estas
   ni las ejecuciones incompletas alimentan la selección. Aún no se han medido resultados
   experimentales con el nuevo criterio.
+
+---
+
+### 2026-12-06 — Búsqueda de hiperparámetros con Optuna, un estudio por método
+
+- **Contexto:** la búsqueda por etapas fijaba un bloque cada vez (segmentador,
+  después refinado, después preprocesado) con rejillas fijas, y perdía las
+  interacciones entre bloques. Además, los umbrales se elegían sobre la imagen
+  original, lo que penalizaba en la etapa 2 a los preprocesados que cambian el
+  color. Medido el coste real (de ~1,6 s por intento con el umbral HSV a ~13 s
+  con Mean Shift), una búsqueda conjunta es viable en unas horas.
+- **Alternativas consideradas:** (a) mantener las etapas con las rejillas
+  recortadas por el notebook de exploración; (b) Optuna sustituyendo solo las
+  rejillas dentro de cada etapa; (c) Optuna sustituyendo las etapas: un estudio
+  por método que busca a la vez preprocesado, parámetros del método y refinado;
+  (d) un único estudio conjunto con el método como parámetro más.
+- **Decisión:** (c). Un estudio conjunto (d) concentraría casi todos los intentos
+  en el método que va ganando y dejaría mal ajustados a los demás, y la memoria
+  necesita comparar cada método con sus mejores hiperparámetros. El flujo queda
+  en tres comandos: `optimizar` (estudios), `comparar` (los mejores de cada
+  método, con las once métricas) y `test` (una sola vez).
+- **Consecuencias:**
+  - Los umbrales se buscan junto con el preprocesado, así que cada preprocesado
+    recibe los suyos: desaparece la limitación de la etapa 2 sin implementar
+    `fit` en los segmentadores.
+  - Los rangos de búsqueda salen del notebook de exploración, con holgura. Se
+    incluyen también las opciones que la exploración vio peores (normalización
+    cromática, estiramiento, `FiltroForma`, a\* frente a b\*), porque Optuna
+    aprende a evitarlas en pocos intentos; quedan fuera Hough y la separación por
+    Watershed, inútiles y lentas.
+  - Se añade el canal b\* (`canal="b"`) a `UmbralFijo` y `Otsu`: la exploración
+    encontró que un umbral sobre b\* iguala a la caja HSV, y sin él la búsqueda no
+    podía probarlo. El valor por defecto sigue siendo a\*.
+  - Durante la búsqueda solo se calculan las métricas del criterio; los mejores
+    intentos se reevalúan con las once en `comparar`, con las mismas definiciones
+    que `reporting.clasificaciones_cv`.
+  - **Riesgo conocido:** cuantos más intentos, más optimista sale la cifra de
+    validación cruzada del ganador (se elige el máximo entre cientos). El test
+    interno, ejecutado una sola vez, es la estimación honesta; `test` se niega a
+    repetirse sin `--forzar`.
+  - Se retiran los experimentos por etapas de `main.py` y la parte de
+    `tests/test_pipeline.py` que probaba su selección (`_ranking`); se sustituye
+    por la comprobación equivalente sobre `clasificaciones_cv`, que es lo que usa
+    `comparar` para elegir.
+  - Se implementa `pipeline.final_test`, y `cross_validate` acepta una lista de
+    parejas (preprocesador, segmentador) además del producto cartesiano.

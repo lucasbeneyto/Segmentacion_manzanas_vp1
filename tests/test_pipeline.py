@@ -65,7 +65,7 @@ def test_cross_validate_produces_expected_rows(tmp_path, monkeypatch):
             pipeline.cross_validate("prueba", *componentes, limit=limite)
 
 
-def test_clasificacion_armonica_y_seleccion(tmp_path, monkeypatch):
+def test_clasificacion_armonica_y_seleccion():
     metricas = experimentos.metricas_por_defecto()
     validacion = {(0, "a"), (1, "b")}
     filas = []
@@ -107,25 +107,8 @@ def test_clasificacion_armonica_y_seleccion(tmp_path, monkeypatch):
         "cero", "sesgada", "equilibrada",
     ]
 
-    etapas = ("etapa0", "etapa0_mean_shift")
-    candidatos = (["sesgada", "cero"], ["equilibrada", "deteccion"])
-    for etapa, nombres in zip(etapas, candidatos):
-        carpeta = tmp_path / etapa
-        carpeta.mkdir()
-        tabla[tabla["segmenter_id"].isin(nombres)].to_csv(carpeta / "metrics.csv", index=False)
-        parametros = {
-            "fase": "cv", "limit": None, "errores": [],
-            "metricas": [{"id": metrica.id} for metrica in metricas],
-            "preprocesadores": [{"id": "baseline"}],
-            "segmentadores": [{"id": nombre} for nombre in nombres],
-        }
-        (carpeta / "params.json").write_text(json.dumps(parametros), encoding="utf-8")
-    monkeypatch.setattr(experimentos, "RESULTS_DIR", tmp_path)
-    monkeypatch.setattr(experimentos, "_validacion_esperada", lambda: validacion)
-    try:
-        esperados = {"media_armonica": "equilibrada", "iou": "sesgada", "object_f1": "deteccion"}
-        for criterio, ganador in esperados.items():
-            monkeypatch.setattr(experimentos, "CRITERIO_SELECCION", criterio)
-            assert experimentos._ranking(etapas, "segmenter_id")[0] == ganador
-    finally:
-        experimentos._ranking_con_criterio.cache_clear()
+    # Cada criterio elige su ganador. Es lo que hace `main.py comparar`: el primero
+    # de clasificaciones_cv(...)[CRITERIO_SELECCION].
+    esperados = {"media_armonica": "equilibrada", "iou": "sesgada", "object_f1": "deteccion"}
+    for criterio, ganador in esperados.items():
+        assert orden[criterio].index[0] == ("baseline", ganador)

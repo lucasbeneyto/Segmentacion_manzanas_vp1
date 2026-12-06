@@ -18,6 +18,8 @@ results/figures/*
 !results/figures/.gitkeep
 results/tables/*
 !results/tables/.gitkeep
+# Estudios de Optuna (SQLite): se regeneran con python main.py optimizar
+results/optuna/
 
 .ipynb_checkpoints/
 .pytest_cache/

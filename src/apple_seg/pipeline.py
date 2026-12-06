@@ -51,7 +51,7 @@ import pandas as pd
 from apple_seg.core.types import Prediction, Sample
 from apple_seg.data.dataset import AppleDataset
 from apple_seg.data.loader import DiskImageLoader
-from apple_seg.data.splits import CLAVE_TRAIN, CLAVE_VAL, load_folds
+from apple_seg.data.splits import CLAVE_DEV, CLAVE_TEST, CLAVE_TRAIN, CLAVE_VAL, load_folds, load_split
 from apple_seg.evaluation.base import Metric
 from apple_seg.evaluation.evaluator import Evaluator
 from apple_seg.preprocessing.base import Preprocessor
@@ -87,6 +87,7 @@ def cross_validate(
     metricas: Sequence[Metric],
     *,
     limit: int | None = None,
+    pares: Sequence[tuple[Preprocessor, Segmenter]] | None = None,
 ) -> pd.DataFrame:
     """Validación cruzada por bloques de las M x N combinaciones, dentro de dev.
 
@@ -108,6 +109,11 @@ def cross_validate(
         metricas: Todas se calculan sobre todas las combinaciones.
         limit: Usa solo las N primeras muestras de cada partición. Para
             comprobar rápido que todo encaja; guarda en una carpeta con sufijo `_limit_N`.
+        pares: Si se da, se evalúan exactamente estas parejas (preprocesador,
+            segmentador) en vez del producto cartesiano. Lo usa la comparación
+            final, donde cada candidato es una pareja concreta salida de Optuna.
+            `preprocesadores` y `segmentadores` deben contener, sin repetir, los
+            componentes que aparecen en las parejas (se guardan en params.json).
 
     Returns:
         Tabla larga con `split = "val"` en todas las filas.
@@ -131,7 +137,14 @@ def cross_validate(
     print(f"[{nombre}] cargando {len(necesarias)} imágenes de dev...")
     muestras = {m.sample_id: m for m in cargar_muestras(necesarias)}
 
-    combinaciones = list(itertools.product(preprocesadores, segmentadores))
+    if pares is None:
+        combinaciones = list(itertools.product(preprocesadores, segmentadores))
+    else:
+        combinaciones = list(pares)
+        ids_pre = {p.id for p in preprocesadores}
+        ids_seg = {s.id for s in segmentadores}
+        if any(p.id not in ids_pre or s.id not in ids_seg for p, s in combinaciones):
+            raise ValueError("Cada pareja debe usar componentes de las listas de preprocesadores y segmentadores.")
     print(
         f"[{nombre}] {len(combinaciones)} combinaciones x {len(folds)} folds "
         f"x {len(metricas)} métricas"
@@ -168,6 +181,7 @@ def cross_validate(
     carpeta = _guardar_resultados(
         nombre, tabla, preprocesadores, segmentadores, metricas,
         errores=errores, limit=limit, fase="cv",
+        combinaciones=[[p.id, s.id] for p, s in combinaciones],
     )
     resumen = f"[{nombre}] {len(tabla)} filas en {carpeta / 'metrics.csv'}"
     if errores:
@@ -190,7 +204,25 @@ def final_test(
     Se llama una vez, al final del proyecto, con la configuración ya cerrada.
     Volver a elegir configuración después de mirar este resultado lo invalida.
     """
-    raise NotImplementedError
+    _comprobar_componentes([preprocesador], [segmentador], metricas)
+    split = load_split(SPLIT_PATH)
+    print(f"[{nombre}] cargando {len(split[CLAVE_DEV])} imágenes de dev y {len(split[CLAVE_TEST])} de test...")
+    dev = cargar_muestras(split[CLAVE_DEV])
+    test = cargar_muestras(split[CLAVE_TEST])
+
+    inicio = time.perf_counter()
+    ajustado = _ajustar(segmentador, preprocesador, dev)
+    filas: list[dict] = []
+    for muestra in test:
+        prediccion = run_single(muestra, preprocesador, ajustado, fold=None)
+        filas += _evaluar(prediccion, muestra, metricas, split="test")
+    tabla = _a_tabla(filas)
+    carpeta = _guardar_resultados(
+        nombre, tabla, [preprocesador], [segmentador], metricas, fase="test", limit=None,
+    )
+    print(f"[{nombre}] {len(test)} imágenes de test en {time.perf_counter() - inicio:.1f} s · "
+          f"{len(tabla)} filas en {carpeta / 'metrics.csv'}")
+    return tabla
 
 
 # ------------------------------------------------------- piezas reutilizables
