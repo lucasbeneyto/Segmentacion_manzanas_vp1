@@ -107,11 +107,15 @@ def cross_validate(
         segmentadores: Los que tengan `requires_fit` se ajustan en cada fold.
         metricas: Todas se calculan sobre todas las combinaciones.
         limit: Usa solo las N primeras muestras de cada partición. Para
-            comprobar rápido que todo encaja; nunca para resultados.
+            comprobar rápido que todo encaja; guarda en una carpeta con sufijo `_limit_N`.
 
     Returns:
         Tabla larga con `split = "val"` en todas las filas.
     """
+    if limit is not None:
+        if limit <= 0:
+            raise ValueError("limit debe ser mayor que cero.")
+        nombre = f"{nombre}_limit_{limit}"
     _comprobar_componentes(preprocesadores, segmentadores, metricas)
     folds = load_folds(FOLDS_PATH)
 
@@ -160,6 +164,7 @@ def cross_validate(
         raise RuntimeError(f"Todas las combinaciones han fallado. Primer error:\n{detalle}")
 
     tabla = _a_tabla(filas)
+    tabla.attrs["errores"] = errores
     carpeta = _guardar_resultados(
         nombre, tabla, preprocesadores, segmentadores, metricas,
         errores=errores, limit=limit, fase="cv",

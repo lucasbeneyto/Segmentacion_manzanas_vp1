@@ -420,3 +420,23 @@ Formato: una entrada por decisión.
   Hay que comprobar si los beneficios compensan la posible pérdida de fruta pequeña,
   la unión o fragmentación de regiones y la incorporación de fondo. No se han medido
   esos efectos en esta modificación.
+
+---
+
+### 2026-12-06 — Media armónica para la selección automática
+
+- **Contexto:** IoU medio entre folds y Object F1 global miden objetivos complementarios
+  (superficie y detección de regiones). Ambas métricas están entre 0 y 1.
+- **Decisión:** seleccionar por `H = 2 * IoU * F1 / (IoU + F1)` con valores sin redondear.
+  Si ambas son cero, `H = 0`. En empate se prefiere el mayor mínimo entre ambas métricas;
+  si persiste, se ordena por los identificadores. Se publica también cada ranking individual.
+- **Motivo:** la media armónica trata ambas métricas por igual, penaliza más los
+  desequilibrios que la media aritmética y no requiere ponderaciones ajustables.
+  Es un criterio de selección, no una métrica adicional.
+- **Limitaciones:** si una métrica vale cero, el criterio conjunto vale cero. Puede
+  descartar configuraciones especializadas que mejorarían con refinadores o preprocesadores.
+  Las máscaras binarias no distinguen perfectamente las manzanas individuales, y la búsqueda
+  por etapas no garantiza un óptimo global.
+- **Consecuencia operativa:** las ejecuciones con `--limit` se guardan aparte; ni estas
+  ni las ejecuciones incompletas alimentan la selección. Aún no se han medido resultados
+  experimentales con el nuevo criterio.

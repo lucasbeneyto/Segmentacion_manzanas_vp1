@@ -89,13 +89,22 @@ def tabla_cv(
     return ancha if decimales is None else ancha.round(decimales)
 
 
+def ordenar_media_armonica(tabla: pd.DataFrame) -> pd.DataFrame:
+    """Orden conjunto: media armónica, menor de las dos métricas e identificadores."""
+    return tabla.sort_values(
+        [("media_armonica", "valor"), ("media_armonica", "minimo"),
+         "preprocessor_id", "segmenter_id"],
+        ascending=[False, False, True, True],
+    )
+
+
 def clasificaciones_cv(
     tabla: pd.DataFrame,
     validacion: set[tuple[int, str]],
     combinaciones: set[tuple[str, str]],
     metricas: Sequence[Metric],
 ) -> dict[str, pd.DataFrame]:
-    """Clasificaciones de validación por IoU y F1 global, con la misma cobertura."""
+    """Clasificaciones por IoU, F1 global y su media armónica en validación."""
     ejes = ["preprocessor_id", "segmenter_id"]
     muestra = ["fold", "sample_id"]
     recuentos = ["object_tp", "object_fp", "object_fn"]
@@ -113,6 +122,9 @@ def clasificaciones_cv(
         raise ValueError("Las combinaciones del CSV no coinciden con las esperadas.")
     if not set(val["metric"]) <= set(por_id) or val["value"].isna().any():
         raise ValueError("El CSV contiene métricas desconocidas o valores vacíos.")
+    valores_iou = val.loc[val["metric"] == "iou", "value"]
+    if not pd.api.types.is_numeric_dtype(valores_iou) or not valores_iou.between(0, 1).all():
+        raise ValueError("Los valores de IoU deben ser finitos y estar entre 0 y 1.")
 
     for (pre, seg), grupo in val.groupby(ejes, sort=False):
         por_metrica = {
@@ -126,8 +138,10 @@ def clasificaciones_cv(
 
     # Los recuentos están repetidos en tres métricas: usamos solo una fila por imagen.
     objetos = val[val["metric"] == "object_f1"]
-    if objetos[recuentos].isna().any().any():
-        raise ValueError("Faltan recuentos por objeto en las filas de Object F1.")
+    conteos = objetos[recuentos].apply(pd.to_numeric, errors="coerce")
+    if not ((conteos >= 0) & (conteos < float("inf")) & (conteos % 1 == 0)).all().all():
+        raise ValueError("Los recuentos por objeto deben ser enteros no negativos y finitos.")
+    objetos = objetos.assign(**{columna: conteos[columna].map(int) for columna in recuentos})
     filas = objetos.to_dict("records")
     for nombre in METRICAS_OBJETOS:
         if nombre != "object_f1":
@@ -141,6 +155,14 @@ def clasificaciones_cv(
     totales.columns = pd.MultiIndex.from_product([recuentos, ["total"]])
 
     resumen = tabla_cv(val, decimales=None).join(valores).join(totales)
+    iou = resumen[("iou", "media")]
+    f1 = resumen[("object_f1", "global")]
+    if not iou.between(0, 1).all() or not f1.between(0, 1).all():
+        raise ValueError("IoU medio y Object F1 global deben ser finitos y estar entre 0 y 1.")
+    suma = iou + f1
+    # H = 2 * IoU * F1 / (IoU + F1); si ambos son cero, H = 0.
+    resumen[("media_armonica", "valor")] = 2 * iou * f1 / suma.where(suma != 0, 1)
+    resumen[("media_armonica", "minimo")] = resumen[[iou.name, f1.name]].min(axis=1)
     return {
         "iou": resumen.sort_values(
             ("iou", "media"), ascending=not por_id["iou"].higher_is_better, kind="stable"
@@ -150,6 +172,7 @@ def clasificaciones_cv(
             ascending=not por_id["object_f1"].higher_is_better,
             kind="stable",
         ),
+        "media_armonica": ordenar_media_armonica(resumen),
     }
 
 
