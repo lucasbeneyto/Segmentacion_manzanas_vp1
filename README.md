@@ -292,7 +292,15 @@ class Metric(ABC):
 Cada métrica fija su `name` como atributo de clase (`name = "iou"`): es su id en la
 tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre.
 Las dos métricas principales son **IoU** (solapamiento por píxel) y **Object F1 global**
-(detección de regiones). El flujo por etapas sigue eligiendo provisionalmente por IoU.
+(detección de regiones), declaradas en `METRICAS_PRINCIPALES` al principio de `main.py`.
+La selección automática usa por defecto su **media armónica**:
+`H = 2 * IoU * Object F1 global / (IoU + Object F1 global)`, con `H = 0` si ambas son cero.
+Se usan los valores sin redondear. En caso de empate, gana el mayor mínimo entre ambas
+métricas y, si persiste, se ordena por los identificadores de la combinación.
+Para cambiar el criterio de todas las etapas, edita `CRITERIO_SELECCION` en `main.py`:
+`"iou"` usa el IoU medio entre folds, `"object_f1"` el F1 global de los recuentos
+acumulados y `"media_armonica"` combina ambos. Se mantienen las once métricas y las
+tres clasificaciones, independientemente del criterio elegido.
 FPR, CountError y Hausdorff se minimizan; las demás métricas se maximizan.
 Accuracy se informa, pero no se usa para elegir: el fondo domina la imagen.
 
@@ -311,9 +319,9 @@ imágenes: son números distintos y solo el primero dice si una configuración e
 estable (`reporting.tabla_cv`).
 
 En los experimentos por etapas se calculan las once métricas. `reporting.clasificaciones_cv`
-devuelve dos tablas completas e independientes, ordenadas por IoU medio entre folds y por
-Object F1 global, respectivamente. La consola muestra los diez primeros de cada tabla.
-Ambas conservan las medias y desviaciones entre folds y añaden los totales TP, FP y FN
+devuelve tres tablas completas: por IoU medio entre folds, por Object F1 global y por
+media armónica. La consola muestra los diez primeros de cada tabla.
+Las tablas conservan las medias y desviaciones entre folds y añaden los totales TP, FP y FN
 por objeto y Precision, Recall y F1 globales. Los recuentos se toman una vez por imagen de
 validación (de las filas `object_f1`), aunque se repitan en otras filas del CSV. Los valores
 globales se calculan sobre esos totales, no promediando imágenes ni folds.
@@ -421,9 +429,8 @@ python main.py etapa3              # pares de preprocesadores
 python main.py etapa4              # combinación conjunta de finalistas
 
 python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
-# --limit N sirve para comprobar que algo corre; las etapas se niegan a elegir
-# a partir de un run hecho con --limit, incompleto o incompatible con las métricas
-# y las imágenes de validación actuales.
+# --limit N (> 0) guarda en results/runs/<etapa>_limit_N/ y no sobrescribe la etapa completa.
+# Las etapas rechazan resultados limitados, incompletos o incompatibles.
 
 # 6. Medida final, UNA vez, con la combinación ganadora de etapa4
 python main.py etapa4 --fase test --ganador <preprocesador_id>+<segmentador_id>
@@ -434,7 +441,7 @@ pytest
 
 Desde un notebook: `from main import main; main("etapa0_hsv")`.
 
-Para ver los resultados de una etapa:
+Para ver el resumen de IoU de una etapa desde un notebook:
 
 ```python
 import pandas as pd
@@ -466,23 +473,20 @@ tabla_cv(pd.read_csv("results/runs/etapa0/metrics.csv"), metrica_principal=IoU()
 
 ## 9. Estado de implementación
 
-Los contratos están completos y los bloques de segmentación y evaluación tienen ya
-sus métodos. Los preprocesadores y refinadores tienen su estructura, pero su `apply`
-está pendiente. Los ficheros `EJEMPLO_*` sirven de plantilla y se borrarán cuando ya
-no hagan falta.
+Los contratos y las implementaciones de preprocesado, segmentación, refinado y evaluación
+están disponibles. Los ficheros `EJEMPLO_*` sirven de plantilla.
 
 | Pieza | Contrato | Implementación |
 |---|---|---|
 | `core/types.py` | ✅ | ✅ |
 | `data` | ✅ | ✅ `DiskImageLoader`, `AppleDataset`, splits y folds (falta probar con las imágenes reales) |
 | `scripts/make_split.py` | ✅ | ✅ |
-| `preprocessing` | ✅ | ✅ `Chain` · ⬜ `apply` de los 7 preprocesadores |
-| `segmentation` | ✅ | ✅ 7 segmentadores en 6 familias, con tests · ✅ `RefinerChain` · ⬜ `apply` de los 6 refinadores |
-| `evaluation` | ✅ | ✅ 13 métricas + `Evaluator` |
+| `preprocessing` | ✅ | ✅ `Chain` y los 7 preprocesadores |
+| `segmentation` | ✅ | ✅ 7 segmentadores, `RefinerChain` y 6 refinadores |
+| `evaluation` | ✅ | ✅ 11 métricas + `Evaluator` |
 | `pipeline.py` | ✅ | ✅ `cross_validate` · ⬜ `final_test` |
-| `reporting.py` | ✅ | ✅ `tabla_cv` · ⬜ resto de tablas y figuras |
+| `reporting.py` | ✅ | ✅ `tabla_cv` y 3 clasificaciones · ⬜ otras tablas y figuras |
 | `main.py` | ✅ | ✅ búsqueda por etapas (`etapa0_hsv` … `etapa4`) |
 
-Orden de desarrollo recomendado: `apply` de los refinadores (desbloquea la etapa 1)
-→ `apply` de los preprocesadores (etapa 2) → `final_test` → figuras de `reporting.py`.
-Las etapas 0 ya se pueden lanzar.
+La búsqueda por etapas se puede lanzar cuando el dataset esté disponible en `data/raw/`.
+Quedan pendientes `final_test` y las figuras de `reporting.py`.

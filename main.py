@@ -19,9 +19,8 @@ solas a los mejores. Orden de ejecución:
 
     python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
 
-`--limit N` usa N imágenes por partición: sirve para comprobar que todo encaja,
-pero sus resultados NO valen para elegir, y las etapas siguientes se niegan a
-usarlos.
+`--limit N` usa N imágenes por partición y guarda en una carpeta aparte.
+Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
 
 Uso desde un notebook:
     from main import main
@@ -81,7 +80,7 @@ from apple_seg.preprocessing import (  # noqa: E402
     RealceDoG,
 )
 from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
-from apple_seg.reporting import clasificaciones_cv  # noqa: E402
+from apple_seg.reporting import clasificaciones_cv, ordenar_media_armonica  # noqa: E402
 from apple_seg.segmentation import RefinerChain  # noqa: E402
 from apple_seg.segmentation.refiners import (  # noqa: E402
     AperturaMascara,
@@ -107,28 +106,31 @@ from apple_seg.segmentation.segmenters.EJEMPLO_segmentador import (  # noqa: E40
 )
 
 
-# --------------------------------------------------------------- experimentos
+# -------------------------------------------------- configuración de evaluación
+
+# Métricas principales: IoU medio entre folds y Object F1 global.
+METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
+
+# Opciones: "iou", "object_f1" o "media_armonica".
+CRITERIO_SELECCION = "media_armonica"
 
 
 def metricas_por_defecto() -> list:
     """Las once métricas de los experimentos por etapas."""
     return [
-        IoU(),
+        *METRICAS_PRINCIPALES,
         Accuracy(),
         Precision(),
         Recall(),
         FPR(),
         ObjectPrecision(),
         ObjectRecall(),
-        ObjectF1(),
         PanopticQuality(),
         CountError(),
         Hausdorff(),
     ]
 
 
-# Criterio automático provisional; también se informa de Object F1 global.
-METRICA_PRINCIPAL = IoU()
 BASELINE = "baseline"
 
 
@@ -242,13 +244,21 @@ def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
     return {(i, imagen) for i, fold in enumerate(folds) for imagen in fold[CLAVE_VAL][:limit]}
 
 
-@lru_cache(maxsize=None)
 def _ranking(etapas: tuple[str, ...], eje: str) -> tuple[str, ...]:
     """Ids del eje ("segmenter_id" o "preprocessor_id") ordenados de mejor a peor.
 
-    Un id cuenta por su mejor combinación según el criterio automático provisional.
+    Un id cuenta por su mejor combinación según el criterio configurado.
     Rechaza resultados limitados, parciales o incompatibles con la validación actual.
     """
+    return _ranking_con_criterio(etapas, eje, CRITERIO_SELECCION)
+
+
+@lru_cache(maxsize=None)
+def _ranking_con_criterio(etapas: tuple[str, ...], eje: str, criterio: str) -> tuple[str, ...]:
+    columnas = {"iou": ("iou", "media"), "object_f1": ("object_f1", "global")}
+    if criterio not in (*columnas, "media_armonica"):
+        raise ValueError(f"CRITERIO_SELECCION no válido: {criterio!r}.")
+
     tablas = []
     metricas = metricas_por_defecto()
     ids_metricas = {metrica.id for metrica in metricas}
@@ -286,14 +296,17 @@ def _ranking(etapas: tuple[str, ...], eje: str) -> tuple[str, ...]:
         except ValueError as error:
             mensaje = f"Resultados incompatibles de '{etapa}': {error} Relánzala."
             raise RuntimeError(mensaje) from error
-        tablas.append(orden[METRICA_PRINCIPAL.id])
+        tablas.append(orden[criterio])
 
     # Una variante puede aparecer en dos etapas; no mezclamos sus recuentos.
-    tabla = pd.concat(tablas).sort_values(
-        (METRICA_PRINCIPAL.id, "media"),
-        ascending=not METRICA_PRINCIPAL.higher_is_better,
-        kind="stable",
-    )
+    tabla = pd.concat(tablas)
+    if criterio == "media_armonica":
+        tabla = ordenar_media_armonica(tabla)
+    else:
+        metrica = next(m for m in metricas if m.id == criterio)
+        tabla = tabla.sort_values(
+            columnas[criterio], ascending=not metrica.higher_is_better, kind="stable"
+        )
     return tuple(dict.fromkeys(tabla.index.get_level_values(eje)))
 
 
@@ -655,12 +668,17 @@ def main(
     """
     if experimento not in EXPERIMENTOS:
         raise ValueError(f"Experimento desconocido '{experimento}'. Disponibles: {sorted(EXPERIMENTOS)}")
+    if limit is not None and limit <= 0:
+        raise ValueError("limit debe ser mayor que cero.")
     componentes = EXPERIMENTOS[experimento]()
 
     if fase == "cv":
         validacion = _validacion_esperada(limit)
         tabla = cross_validate(experimento, **componentes, limit=limit)
-        _ranking.cache_clear()
+        _ranking_con_criterio.cache_clear()
+        if tabla.attrs.get("errores"):
+            print("Hay combinaciones fallidas. Consulta params.json.")
+            return 1
         if experimento != "ejemplo":
             combinaciones = {
                 (pre.id, seg.id)
@@ -673,10 +691,11 @@ def main(
                 )
             except ValueError as error:
                 print(f"No se generan clasificaciones: {error}")
-                return 0
+                return 1
             columnas = [
                 ("iou", "media"), ("iou", "std"), ("object_precision", "global"),
                 ("object_recall", "global"), ("object_f1", "global"),
+                ("media_armonica", "valor"),
                 ("object_tp", "total"), ("object_fp", "total"), ("object_fn", "total"),
             ]
             etiqueta = " (prueba limitada)" if limit is not None else ""
