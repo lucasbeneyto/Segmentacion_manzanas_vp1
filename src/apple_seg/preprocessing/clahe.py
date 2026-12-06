@@ -1,7 +1,5 @@
-"""CLAHE sobre la luminancia: contraste local adaptativo.
-
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
+"""
+CLAHE sobre la luminancia: contraste local adaptativo.
 
 Iguala el contraste entre zonas en sombra dura y zonas al sol sin cambiar
 el tono, porque solo modifica la luminancia (L* de Lab o V de HSV).
@@ -14,6 +12,7 @@ from __future__ import annotations
 from apple_seg.core.types import Image
 from apple_seg.preprocessing.base import Preprocessor
 
+import cv2
 
 class ClaheLuminancia(Preprocessor):
     """CLAHE sobre L* (Lab) o V (HSV), volviendo después a BGR.
@@ -22,9 +21,6 @@ class ClaheLuminancia(Preprocessor):
         clip_limit: Límite de contraste. Rango a barrer: 1.0 a 4.0.
         tile_grid: Teselas por lado. Rango a barrer: 4, 8, 16.
         espacio: "lab" (canal L*) o "hsv" (canal V).
-
-    Implementación prevista: cv2.cvtColor a Lab o HSV, cv2.createCLAHE(clipLimit, (tile_grid, tile_grid)).apply
-        sobre la luminancia y cv2.cvtColor de vuelta a BGR.
     """
 
     def __init__(self, clip_limit: float = 2.0, tile_grid: int = 8, espacio: str = "lab", **kwargs) -> None:
@@ -34,5 +30,9 @@ class ClaheLuminancia(Preprocessor):
         self.espacio = espacio
 
     def apply(self, image: Image) -> Image:
-        # TODO: PENDIENTE DE IMPLEMENTAR.
-        raise NotImplementedError
+        clahe = cv2.createCLAHE(clipLimit=self.clip_limit, tileGridSize=(self.tile_grid, self.tile_grid))
+        if self.espacio == "lab":
+            l, a, b = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2LAB))
+            return cv2.cvtColor(cv2.merge((clahe.apply(l), a, b)), cv2.COLOR_LAB2BGR)
+        h, s, v = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
+        return cv2.cvtColor(cv2.merge((h, s, clahe.apply(v))), cv2.COLOR_HSV2BGR)
