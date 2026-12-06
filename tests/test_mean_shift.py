@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from apple_seg.segmentation.mean_shift import MeanShiftLab
+from apple_seg.segmentation.segmenters.mean_shift import MeanShiftLab
 
 
 RANGOS_ROJO = [[[0, 130, 180], [10, 255, 255]], [[170, 130, 180], [179, 255, 255]]]

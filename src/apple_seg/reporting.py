@@ -48,8 +48,43 @@ def tabla_cv(
         metrica_principal: Si se da, ordena las filas por ella respetando su
             `higher_is_better`. La primera fila es la configuración ganadora.
         decimales: Redondeo de la tabla resultante.
+
+    Returns:
+        Una fila por combinación (índice: preprocessor_id, segmenter_id) y, por
+        cada métrica, dos columnas: (métrica, "media") y (métrica, "std").
+
+    Para las métricas por objetos esto es la media de los valores POR IMAGEN.
+    El valor global (TP, FP y FN sumados sobre todas las imágenes) lo da
+    `evaluation.Evaluator.summarize`.
     """
-    raise NotImplementedError
+    val = tabla[tabla["split"] == "val"] if "split" in tabla.columns else tabla
+    if val.empty:
+        raise ValueError("La tabla no tiene filas de validación (split = 'val').")
+
+    combinacion = ["preprocessor_id", "segmenter_id"]
+    # Etapa 1: media de cada métrica sobre las imágenes de cada fold.
+    por_fold = val.groupby(combinacion + ["metric", "fold"], sort=False)["value"].mean()
+    # Etapa 2: media y desviación típica (muestral, ddof=1) de esos k valores.
+    resumen = por_fold.groupby(level=[0, 1, 2], sort=False).agg(["mean", "std"])
+    resumen.columns = ["media", "std"]
+
+    # Formato ancho: una fila por combinación y, por métrica, (media, std).
+    ancha = resumen.unstack("metric")
+    ancha.columns = ancha.columns.swaplevel(0, 1)
+    orden_metricas = list(dict.fromkeys(val["metric"]))  # orden de aparición
+    ancha = ancha.reindex(
+        columns=pd.MultiIndex.from_product([orden_metricas, ["media", "std"]])
+    )
+
+    if metrica_principal is not None:
+        if metrica_principal.id not in orden_metricas:
+            raise ValueError(
+                f"La métrica principal '{metrica_principal.id}' no está en la tabla: {orden_metricas}"
+            )
+        ancha = ancha.sort_values(
+            (metrica_principal.id, "media"), ascending=not metrica_principal.higher_is_better
+        )
+    return ancha.round(decimales)
 
 
 def tabla_test(tabla: pd.DataFrame, decimales: int = 3) -> pd.DataFrame:

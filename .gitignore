@@ -22,3 +22,6 @@ results/tables/*
 .ipynb_checkpoints/
 .pytest_cache/
 .DS_Store
+
+# Metadatos de `pip install -e .`
+*.egg-info/

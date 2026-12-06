@@ -9,8 +9,8 @@ import numpy as np
 
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
-from apple_seg.segmentation.region_growing import _componentes_vecinos, _distancias_vecinos
-from apple_seg.segmentation.threshold_hsv import UmbralHSV
+from apple_seg.segmentation.segmenters.region_growing import _componentes_vecinos, _distancias_vecinos
+from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 
 
 class MeanShiftLab(Segmenter):

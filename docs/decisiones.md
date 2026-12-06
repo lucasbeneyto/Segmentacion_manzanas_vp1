@@ -299,3 +299,33 @@ Formato: una entrada por decisión.
   folds de `configs/folds.json`, en el mismo orden en que se hizo la primera
   vez: primero los rangos HSV, de los que dependen los demás métodos. Las
   cifras de los docstrings de `main.py` quedan como históricas hasta entonces.
+
+---
+
+### 2026-12-06 — Experimentos autocontenidos, sin valores de partida
+
+- **Contexto:** `main.py` tenía los experimentos heredados de los YAML del equipo
+  (`umbral_hsv`, `kmeans_lab`...), con parámetros elegidos con la partición
+  antigua, y la búsqueda por etapas pasaba los ganadores de una etapa a la
+  siguiente en constantes copiadas a mano, inicializadas con esos valores.
+- **Decisión:** ningún experimento da nada por sentado.
+  - Se eliminan los experimentos heredados. Sus cifras se conservan, como
+    registro, en `docs/resultados_historicos.md`.
+  - Cada etapa explora una rejilla amplia de los hiperparámetros de los métodos
+    que introduce, sin centrarla en valores previos (p. ej. HSV: 240
+    combinaciones sobre todo el rango plausible).
+  - Lo que una etapa hereda de la anterior lo elige ella sola, leyendo sus
+    resultados guardados y ordenándolos por IoU entre folds. Se toma la mejor
+    variante de cada método distinto, para que los finalistas no sean tres
+    variantes del mismo.
+  - La selección se niega a usar resultados de una etapa no ejecutada, lanzada
+    con `--limit`, o cuya definición cambió después de ejecutarla.
+  - Los segmentadores que usan una máscara HSV se prueban con los 3 mejores
+    rangos de la etapa HSV, no solo con el primero: el mejor rango para
+    umbralizar no tiene por qué ser el mejor como semilla.
+  - La antigua `etapa3_ajuste`, que partía de una combinación fijada a mano, se
+    sustituye por `etapa4`: cruza automáticamente los finalistas de cada bloque.
+- **Limitación pendiente:** los umbrales de los segmentadores se eligen sobre la
+  imagen original, así que en la etapa 2 los preprocesados que cambian el color
+  salen penalizados. Se resuelve haciendo que los umbrales se aprendan en `fit`
+  para cada combinación.

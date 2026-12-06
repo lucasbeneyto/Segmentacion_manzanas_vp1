@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from apple_seg.segmentation.kmeans import KMeansLab
+from apple_seg.segmentation.segmenters.kmeans import KMeansLab
 
 
 RANGOS_ROJO = [[[0, 130, 180], [10, 255, 255]], [[170, 130, 180], [179, 255, 255]]]

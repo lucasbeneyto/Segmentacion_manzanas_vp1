@@ -20,7 +20,7 @@ Puntos clave para quien implemente un segmentador nuevo:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from apple_seg.core.types import Image, Mask, Sample
 
@@ -76,6 +76,49 @@ class MaskRefiner(ABC):
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.id}>"
 
+
+class RefinerChain(MaskRefiner):
+    """Secuencia de refinadores aplicada en orden; es a su vez un `MaskRefiner`.
+
+    Gemela de `preprocessing.Chain`: permite que los experimentos combinen
+    refinadores independientes y que el segmentador los reciba como uno solo.
+
+        RefinerChain([CierreMascara(ksize=7), AperturaMascara(ksize=5),
+                      FiltroArea(area_minima=200)], name="cierre_apertura_area")
+
+    Args:
+        steps: Refinadores a aplicar, en orden.
+        name: Identificador de la cadena. Si se omite: los ids de los pasos
+            unidos por "; ", o "sin_refinado" si la cadena está vacía.
+    """
+
+    def __init__(self, steps: Sequence[MaskRefiner] = (), name: str | None = None) -> None:
+        super().__init__(name=name)
+        self.steps = list(steps)
+
+    def apply(self, mask: Mask) -> Mask:
+        """Aplica los pasos en orden, comprobando el contrato después de cada uno."""
+        for paso in self.steps:
+            salida = paso(mask)
+            if salida.dtype != bool or salida.shape != mask.shape:
+                raise ValueError(
+                    f"El paso '{paso.id}' de la cadena '{self.id}' rompe el contrato: "
+                    f"recibe bool {mask.shape} y devuelve {salida.dtype} {salida.shape}."
+                )
+            mask = salida
+        return mask
+
+    def get_params(self) -> dict[str, Any]:
+        """Parámetros de todos los pasos, en orden."""
+        return {"steps": [{"id": paso.id, **paso.get_params()} for paso in self.steps]}
+
+    @property
+    def id(self) -> str:
+        if self.name:
+            return self.name
+        if not self.steps:
+            return "sin_refinado"
+        return "; ".join(paso.id for paso in self.steps)
 
 class Segmenter(ABC):
     """CLASE PADRE del bloque de segmentación.
