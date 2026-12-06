@@ -55,7 +55,8 @@ Proyecto_VP_segmentacion/
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
 │   └── folds.json               folds {train, val} dentro de dev (idem)
 ├── data/                        dataset (no versionado) — ver data/README.md
-├── docs/                        guion de la memoria y registro de decisiones
+├── docs/                        guion de la memoria, registro de decisiones y
+│                                resultados históricos (resultados_historicos.md)
 ├── notebooks/                   exploración y depuración puntual
 ├── results/runs/<nombre>/       métricas, parámetros y figuras de cada ejecución
 ├── scripts/
@@ -64,7 +65,7 @@ Proyecto_VP_segmentacion/
 ├── src/apple_seg/
 │   ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
 │   ├── data/           ImageLoader, AppleDataset, splits
-│   ├── preprocessing/  BLOQUE 1  (base.py, EJEMPLO_preprocesador.py)
+│   ├── preprocessing/  BLOQUE 1  (base.py + un fichero por preprocesador)
 │   ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
 │   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
 │   ├── pipeline.py     cross_validate(), final_test()
@@ -95,7 +96,7 @@ Son el idioma del sistema. **No negociables.**
 Todas comparten la misma mecánica de identificación: un `name` que puede fijarse
 como atributo de clase (nombre por defecto de todas las instancias, como hacen las
 métricas: `name = "iou"`) o pasarse al constructor (solo esa instancia, como hacen
-los experimentos de `main.py`: `UmbralHSV(..., name="umbral_hsv_calibrado")`). Si no
+los experimentos de `main.py`: `UmbralHSV(..., name="hsv_estricto")`). Si no
 hay ninguno, se genera a partir de la clase y sus parámetros
 (`EjemploSegmentador(umbral=150)`), de modo que dos configuraciones del mismo método
 nunca se confunden. **Un `name` no puede
@@ -164,13 +165,21 @@ es el **baseline obligatorio** de todo experimento.
 
 **Ficheros del bloque**
 
-| Fichero | Contenido |
-|---|---|
-| `base.py` | `Preprocessor` (clase padre) + `Chain` |
-| `EJEMPLO_preprocesador.py` | plantilla comentada a copiar — **no forma parte del sistema** |
+```
+preprocessing/
+├── base.py                     Preprocessor (clase padre) + Chain
+├── gaussian.py                 FiltroGaussiano          (pendiente)
+├── bilateral.py                FiltroBilateral          (pendiente)
+├── clahe.py                    ClaheLuminancia          (pendiente)
+├── chromatic_normalization.py  NormalizacionCromatica   (pendiente)
+├── percentile_stretch.py       EstiramientoPercentiles  (pendiente)
+├── luminance_opening.py        AperturaLuminancia       (pendiente)
+├── dog_sharpening.py           RealceDoG                (pendiente)
+└── EJEMPLO_preprocesador.py    plantilla — no forma parte del sistema
+```
 
-Los preprocesadores reales van en módulos nuevos que crea el equipo, agrupados por
-familia (ruido, contraste, iluminación, color…).
+Cada preprocesador es independiente, en su propio fichero; las combinaciones se montan con `Chain` en los
+experimentos de `main.py`.
 
 ---
 
@@ -215,7 +224,13 @@ segmentation/
 │   ├── watershed.py         WatershedHSV
 │   ├── mean_shift.py        MeanShiftLab
 │   └── EJEMPLO_segmentador.py   plantilla — no forma parte del sistema
-└── refiners/            máscara -> máscara (postprocesado)
+└── refiners/            máscara -> máscara (postprocesado), uno por fichero
+    ├── opening.py               AperturaMascara      (pendiente)
+    ├── closing.py               CierreMascara        (pendiente)
+    ├── area_filter.py           FiltroArea           (pendiente)
+    ├── shape_filter.py          FiltroForma          (pendiente)
+    ├── distance_watershed.py    SeparacionWatershed  (pendiente)
+    ├── hough_circles.py         ReconstruccionHough  (pendiente)
     └── EJEMPLO_refinador.py     plantilla — no forma parte del sistema
 ```
 
@@ -385,20 +400,38 @@ python scripts/make_split.py
 # 4. Exploración del dataset (histogramas de color → rangos iniciales de umbrales)
 python scripts/explore_dataset.py
 
-# 5. Validación cruzada: compara configuraciones (mira val, nunca test)
-#    Experimentos: ejemplo, umbral_hsv, umbrales_lab, kmeans_lab, watershed,
-#    crecimiento_regiones, mean_shift_lab
-python main.py mean_shift_lab
-python main.py mean_shift_lab --limit 5   # prueba rápida de que todo encaja
+# 5. Búsqueda por etapas (validación cruzada en dev; mira val, nunca test).
+#    Cada etapa elige sola a sus finalistas a partir de los resultados guardados
+#    de la anterior, así que se lanzan en este orden:
+python main.py etapa0_hsv          # rangos HSV
+python main.py etapa0              # cada segmentador solo
+python main.py etapa0_mean_shift   # opcional, lento
+python main.py etapa1              # refinado de la máscara
+python main.py etapa2              # preprocesado
+python main.py etapa3              # pares de preprocesadores
+python main.py etapa4              # combinación conjunta de finalistas
 
-# 6. Medida final, UNA vez, con la combinación elegida
-python main.py mean_shift_lab --fase test --ganador baseline+mean_shift_lab_r7
+python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
+# --limit N sirve para comprobar que algo corre; las etapas se niegan a elegir
+# a partir de un run hecho con --limit.
+
+# 6. Medida final, UNA vez, con la combinación ganadora de etapa4
+python main.py etapa4 --fase test --ganador <preprocesador_id>+<segmentador_id>
 
 # 7. Pruebas (incluye la verificación automática de este contrato)
 pytest
 ```
 
-Desde un notebook: `from main import main; main("mean_shift_lab", limit=5)`.
+Desde un notebook: `from main import main; main("etapa0_hsv")`.
+
+Para ver los resultados de una etapa:
+
+```python
+import pandas as pd
+from apple_seg.reporting import tabla_cv
+from apple_seg.evaluation.pixel_metrics import IoU
+tabla_cv(pd.read_csv("results/runs/etapa0/metrics.csv"), metrica_principal=IoU())
+```
 
 ---
 
@@ -424,21 +457,22 @@ Desde un notebook: `from main import main; main("mean_shift_lab", limit=5)`.
 ## 9. Estado de implementación
 
 Los contratos están completos y los bloques de segmentación y evaluación tienen ya
-sus métodos. Los ficheros `EJEMPLO_*` que quedan sirven de plantilla y se borrarán
-cuando ya no hagan falta.
+sus métodos. Los preprocesadores y refinadores tienen su estructura, pero su `apply`
+está pendiente. Los ficheros `EJEMPLO_*` sirven de plantilla y se borrarán cuando ya
+no hagan falta.
 
 | Pieza | Contrato | Implementación |
 |---|---|---|
 | `core/types.py` | ✅ | ✅ |
 | `data` | ✅ | ✅ `DiskImageLoader`, `AppleDataset`, splits y folds (falta probar con las imágenes reales) |
 | `scripts/make_split.py` | ✅ | ✅ |
-| `preprocessing` | ✅ | ⬜ `Chain.apply` · 🟡 solo la plantilla de ejemplo |
-| `segmentation` | ✅ | ✅ 7 segmentadores en 6 familias, con tests |
+| `preprocessing` | ✅ | ✅ `Chain` · ⬜ `apply` de los 7 preprocesadores |
+| `segmentation` | ✅ | ✅ 7 segmentadores en 6 familias, con tests · ✅ `RefinerChain` · ⬜ `apply` de los 6 refinadores |
 | `evaluation` | ✅ | ✅ 13 métricas + `Evaluator` |
-| `pipeline.py` | ✅ | ⬜ `cross_validate`, `final_test` |
-| `reporting.py` | ✅ | ⬜ tablas y figuras |
-| `main.py` | ✅ | ✅ (con los componentes de ejemplo) |
+| `pipeline.py` | ✅ | ✅ `cross_validate` · ⬜ `final_test` |
+| `reporting.py` | ✅ | ✅ `tabla_cv` · ⬜ resto de tablas y figuras |
+| `main.py` | ✅ | ✅ búsqueda por etapas (`etapa0_hsv` … `etapa4`) |
 
-Orden de desarrollo recomendado: `Chain.apply` → `pipeline.py` (en ese punto los
-experimentos de `main.py` ya se pueden lanzar de extremo a extremo) → `reporting.py`
-→ preprocesadores reales.
+Orden de desarrollo recomendado: `apply` de los refinadores (desbloquea la etapa 1)
+→ `apply` de los preprocesadores (etapa 2) → `final_test` → figuras de `reporting.py`.
+Las etapas 0 ya se pueden lanzar.

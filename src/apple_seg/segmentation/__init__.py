@@ -5,7 +5,8 @@ los píxeles de manzana. Solo se emplean técnicas clásicas de visión por
 computador, las estudiadas en la asignatura.
 
 Organización:
-    base.py      Clases padre comunes al bloque: `Segmenter` y `MaskRefiner`.
+    base.py      Clases padre comunes al bloque: `Segmenter` y `MaskRefiner`,
+                 y `RefinerChain`, que encadena refinadores.
     segmenters/  Segmentadores: imagen -> máscara.
     refiners/    Refinadores de máscara (postprocesado): máscara -> máscara.
 
@@ -13,6 +14,6 @@ Lo nuevo se añade como módulo dentro de la subcarpeta que corresponda y se usa
 importándolo desde `main.py`.
 """
 
-from apple_seg.segmentation.base import MaskRefiner, Segmenter
+from apple_seg.segmentation.base import MaskRefiner, RefinerChain, Segmenter
 
-__all__ = ["Segmenter", "MaskRefiner"]
+__all__ = ["Segmenter", "MaskRefiner", "RefinerChain"]
