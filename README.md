@@ -273,10 +273,9 @@ class Metric(ABC):
    por imagen, sobrescribe `aggregate`.
 2. `higher_is_better = False` en las métricas de error; el reporting ordena las tablas
    a partir de ese atributo.
-3. **Casos degenerados, misma convención en todas las métricas:**
-   - `pred` y `gt` ambas vacías → `1.0` (acierto perfecto);
-   - solo una vacía → `0.0`.
-   Nada de `NaN` silenciosos.
+3. Las máscaras vacías se tratan según la fórmula y la convención de cada métrica.
+   FPR devuelve `NaN` si la referencia no tiene fondo y Hausdorff si alguna máscara
+   está vacía. El evaluador excluye esos valores de las medias.
 4. Usa `base.confusion(pred, gt)` para contar TP/FP/FN/TN: una sola implementación para
    que todas las métricas cuenten lo mismo.
 
@@ -285,15 +284,17 @@ class Metric(ABC):
 | Fichero | Contenido |
 |---|---|
 | `base.py` | `Metric` (clase padre) + `confusion()` (TP/FP/FN/TN por píxel) + `confusion_objetos()` (emparejamiento de regiones por IoU) |
-| `pixel_metrics.py` | `Accuracy`, `Precision`, `Recall`, `FPR`, `Specificity`, `IoU`, `Dice` |
+| `pixel_metrics.py` | `Accuracy`, `Precision`, `Recall`, `FPR`, `IoU` |
 | `object_metrics.py` | `ObjectPrecision`, `ObjectRecall`, `ObjectF1`, `PanopticQuality`, `CountError` |
 | `distance_metrics.py` | `Hausdorff` (normalizada por la diagonal) |
 | `evaluator.py` | `Evaluator`: métricas × predicciones → filas de la tabla larga, y resumen con valor global para las métricas por objetos |
 
 Cada métrica fija su `name` como atributo de clase (`name = "iou"`): es su id en la
-tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre. La
-**métrica principal** del proyecto es IoU, que es el criterio con el que se han hecho
-las comparaciones; es la que ordena `reporting.tabla_cv`.
+tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre.
+Las dos métricas principales son **IoU** (solapamiento por píxel) y **Object F1 global**
+(detección de regiones). El flujo por etapas sigue eligiendo provisionalmente por IoU.
+FPR, CountError y Hausdorff se minimizan; las demás métricas se maximizan.
+Accuracy se informa, pero no se usa para elegir: el fondo domina la imagen.
 
 El pipeline produce la **tabla larga**, formato canónico de resultados del proyecto:
 
@@ -308,6 +309,14 @@ queda vacío en la pasada final sobre `test`, que no pertenece a ninguno. Al com
 configuraciones, la desviación que se reporta es la que hay **entre folds**, no entre
 imágenes: son números distintos y solo el primero dice si una configuración es
 estable (`reporting.tabla_cv`).
+
+En los experimentos por etapas se calculan las once métricas. `reporting.clasificaciones_cv`
+devuelve dos tablas completas e independientes, ordenadas por IoU medio entre folds y por
+Object F1 global, respectivamente. La consola muestra los diez primeros de cada tabla.
+Ambas conservan las medias y desviaciones entre folds y añaden los totales TP, FP y FN
+por objeto y Precision, Recall y F1 globales. Los recuentos se toman una vez por imagen de
+validación (de las filas `object_f1`), aunque se repitan en otras filas del CSV. Los valores
+globales se calculan sobre esos totales, no promediando imágenes ni folds.
 
 ---
 
@@ -413,7 +422,8 @@ python main.py etapa4              # combinación conjunta de finalistas
 
 python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
 # --limit N sirve para comprobar que algo corre; las etapas se niegan a elegir
-# a partir de un run hecho con --limit.
+# a partir de un run hecho con --limit, incompleto o incompatible con las métricas
+# y las imágenes de validación actuales.
 
 # 6. Medida final, UNA vez, con la combinación ganadora de etapa4
 python main.py etapa4 --fase test --ganador <preprocesador_id>+<segmentador_id>
