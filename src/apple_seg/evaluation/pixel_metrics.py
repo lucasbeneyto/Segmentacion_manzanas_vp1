@@ -7,15 +7,6 @@ class Accuracy(Metric):
     name = "accuracy"
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
-
-        # Ambas máscaras vacías.
-        if not mascara_predicha.any() and not mascara_original.any():
-            return 1.0
-
-        # Solo una máscara vacía.
-        if not mascara_predicha.any() or not mascara_original.any():
-            return 0.0
-
         (
             verdaderos_positivos,
             falsos_positivos,
@@ -88,53 +79,19 @@ class FPR(Metric):
     higher_is_better = False
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
-
-        # Ambas máscaras vacías.
-        if not mascara_predicha.any() and not mascara_original.any():
-            return 0.0
-
         (
-            verdaderos_positivos,
+            _,
             falsos_positivos,
-            falsos_negativos,
+            _,
             verdaderos_negativos,
         ) = confusion(mascara_predicha, mascara_original)
 
         # No hay píxeles de fondo en la máscara original.
         if falsos_positivos + verdaderos_negativos == 0:
-            return 0.0
+            return float("nan")
 
         # FPR = FP / (FP + TN)
         return falsos_positivos / (falsos_positivos + verdaderos_negativos)
-
-
-# Especificidad
-class Specificity(Metric):
-    name = "specificity"
-
-    def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
-
-        # Ambas máscaras vacías.
-        if not mascara_predicha.any() and not mascara_original.any():
-            return 1.0
-
-        # Solo una máscara vacía.
-        if not mascara_predicha.any() or not mascara_original.any():
-            return 0.0
-
-        (
-            verdaderos_positivos,
-            falsos_positivos,
-            falsos_negativos,
-            verdaderos_negativos,
-        ) = confusion(mascara_predicha, mascara_original)
-
-        # No hay píxeles de fondo en la máscara original.
-        if verdaderos_negativos + falsos_positivos == 0:
-            return 1.0
-
-        # Specificity = TN / (TN + FP)
-        return verdaderos_negativos / (verdaderos_negativos + falsos_positivos)
 
 
 # Intersección sobre unión
@@ -161,31 +118,4 @@ class IoU(Metric):
         # IoU = TP / (TP + FP + FN)
         return verdaderos_positivos / (
             verdaderos_positivos + falsos_positivos + falsos_negativos
-        )
-
-
-# Coeficiente de Dice
-class Dice(Metric):
-    name = "dice"
-
-    def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
-
-        # Ambas máscaras vacías.
-        if not mascara_predicha.any() and not mascara_original.any():
-            return 1.0
-
-        # Solo una máscara vacía.
-        if not mascara_predicha.any() or not mascara_original.any():
-            return 0.0
-
-        (
-            verdaderos_positivos,
-            falsos_positivos,
-            falsos_negativos,
-            verdaderos_negativos,
-        ) = confusion(mascara_predicha, mascara_original)
-
-        # Dice = 2 * TP / (2 * TP + FP + FN)
-        return (2 * verdaderos_positivos) / (
-            2 * verdaderos_positivos + falsos_positivos + falsos_negativos
         )

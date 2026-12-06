@@ -7,12 +7,12 @@ del segmentador para poder medir en las tablas cuánto aporta el refinado.
 Uno por fichero e independientes entre sí; las combinaciones se prueban en los
 experimentos de `main.py`.
 
-    opening              AperturaMascara      PENDIENTE DE IMPLEMENTAR
-    closing              CierreMascara        PENDIENTE DE IMPLEMENTAR
-    area_filter          FiltroArea           PENDIENTE DE IMPLEMENTAR
-    shape_filter         FiltroForma          PENDIENTE DE IMPLEMENTAR
-    distance_watershed   SeparacionWatershed  PENDIENTE DE IMPLEMENTAR
-    hough_circles        ReconstruccionHough  PENDIENTE DE IMPLEMENTAR
+    opening              AperturaMascara
+    closing              CierreMascara
+    area_filter          FiltroArea
+    shape_filter         FiltroForma
+    distance_watershed   SeparacionWatershed
+    hough_circles        ReconstruccionHough
 
 `EJEMPLO_refinador.py` es la plantilla a copiar; no forma parte del sistema.
 """

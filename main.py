@@ -52,7 +52,7 @@ from apple_seg.evaluation.object_metrics import (  # noqa: E402
     ObjectPrecision,
     ObjectRecall,
 )
-from apple_seg.evaluation.pixel_metrics import Dice, IoU, Precision, Recall  # noqa: E402
+from apple_seg.evaluation.pixel_metrics import IoU, Precision, Recall  # noqa: E402
 from apple_seg.pipeline import RESULTS_DIR, cross_validate, final_test  # noqa: E402
 from apple_seg.preprocessing import (  # noqa: E402
     AperturaLuminancia,
@@ -98,7 +98,6 @@ def metricas_por_defecto() -> list:
     """Métricas de todos los experimentos. IoU es el criterio de elección."""
     return [
         IoU(),
-        Dice(),
         Precision(),
         Recall(),
         ObjectPrecision(),
@@ -133,7 +132,7 @@ def experimento_ejemplo() -> dict:
             EjemploSegmentador(umbral=150, refiner=EjemploRefinador(ksize=5), name="umbral_fijo"),
             EjemploSegmentadorConAjuste(percentil=10.0, name="umbral_ajustado"),
         ],
-        "metricas": [IoU(), Dice()],
+        "metricas": [IoU(), Precision()],
     }
 
 
