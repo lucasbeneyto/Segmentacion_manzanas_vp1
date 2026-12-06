@@ -1,4 +1,5 @@
-"""Realce de bordes con Diferencia de Gaussianas (DoG).
+"""
+Realce de bordes con Diferencia de Gaussianas (DoG).
 
 ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
 NotImplementedError.
@@ -13,6 +14,8 @@ from __future__ import annotations
 from apple_seg.core.types import Image
 from apple_seg.preprocessing.base import Preprocessor
 
+import cv2
+import numpy as np
 
 class RealceDoG(Preprocessor):
     """Realce de bordes sumando una DoG de baja ganancia.
@@ -33,5 +36,9 @@ class RealceDoG(Preprocessor):
         self.alpha = alpha
 
     def apply(self, image: Image) -> Image:
-        # TODO: PENDIENTE DE IMPLEMENTAR.
-        raise NotImplementedError
+        imagen = image.astype(np.float32)
+        # ksize (0, 0): OpenCV calcula el tamaño de la ventana a partir de sigma.
+        fina = cv2.GaussianBlur(imagen, (0, 0), self.sigma_fino)
+        gruesa = cv2.GaussianBlur(imagen, (0, 0), self.sigma_grueso)
+        realzada = imagen + self.alpha * (fina - gruesa)
+        return np.clip(realzada, 0, 255).astype(np.uint8)

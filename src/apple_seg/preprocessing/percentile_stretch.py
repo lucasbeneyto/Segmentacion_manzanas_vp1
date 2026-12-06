@@ -1,7 +1,5 @@
-"""Estiramiento de contraste por percentiles en canales de Lab.
-
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
+"""
+Estiramiento de contraste por percentiles en canales de Lab.
 
 En cada imagen, el percentil p_min pasa a 0 y el p_max a 255, con
 reparto lineal entre medias. Pensado para a* y b*, donde se separan hoja y
@@ -14,6 +12,10 @@ from __future__ import annotations
 from apple_seg.core.types import Image
 from apple_seg.preprocessing.base import Preprocessor
 
+import cv2
+import numpy as np
+
+_CANAL = {"L": 0, "a": 1, "b": 2}
 
 class EstiramientoPercentiles(Preprocessor):
     """Estiramiento lineal por percentiles de los canales indicados de Lab.
@@ -22,9 +24,6 @@ class EstiramientoPercentiles(Preprocessor):
         p_min: Percentil inferior. Rango a barrer: 1, 2, 5.
         p_max: Percentil superior. Rango a barrer: 95, 98, 99.
         canales: Canales de Lab a estirar, entre "L", "a" y "b".
-
-    Implementación prevista: cv2.cvtColor a Lab, np.percentile por canal, reescalado lineal con np.clip
-        y cv2.cvtColor de vuelta a BGR.
     """
 
     def __init__(self, p_min: float = 2.0, p_max: float = 98.0, canales: tuple[str, ...] = ("a", "b"), **kwargs) -> None:
@@ -34,5 +33,11 @@ class EstiramientoPercentiles(Preprocessor):
         self.canales = canales
 
     def apply(self, image: Image) -> Image:
-        # TODO: PENDIENTE DE IMPLEMENTAR.
-        raise NotImplementedError
+        lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB).astype(np.float32)
+        for nombre in self.canales:
+            canal = lab[..., _CANAL[nombre]]
+            bajo, alto = np.percentile(canal, [self.p_min, self.p_max])
+            if alto > bajo:  # canal casi constante: no se estira (evita dividir entre 0)
+                lab[..., _CANAL[nombre]] = (canal - bajo) / (alto - bajo) * 255
+        lab = np.clip(lab, 0, 255).astype(np.uint8)
+        return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)

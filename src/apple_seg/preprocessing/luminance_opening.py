@@ -1,7 +1,5 @@
-"""Apertura morfológica sobre la luminancia.
-
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
+"""
+Apertura morfológica sobre la luminancia.
 
 Erosión seguida de dilatación sobre V (HSV) o L* (Lab): elimina picos
 brillantes pequeños, como los reflejos especulares. Un reflejo casi blanco
@@ -15,6 +13,7 @@ from __future__ import annotations
 from apple_seg.core.types import Image
 from apple_seg.preprocessing.base import Preprocessor
 
+import cv2
 
 class AperturaLuminancia(Preprocessor):
     """Apertura morfológica en escala de grises sobre V o L*, volviendo a BGR.
@@ -23,9 +22,6 @@ class AperturaLuminancia(Preprocessor):
         ksize: Lado del elemento estructurante, impar. Rango a barrer: 3, 5.
         forma: "elipse" o "rect".
         espacio: "hsv" (canal V) o "lab" (canal L*).
-
-    Implementación prevista: cv2.cvtColor a HSV o Lab, cv2.getStructuringElement, cv2.morphologyEx con
-        cv2.MORPH_OPEN sobre la luminancia y cv2.cvtColor de vuelta a BGR.
     """
 
     def __init__(self, ksize: int = 5, forma: str = "elipse", espacio: str = "hsv", **kwargs) -> None:
@@ -35,5 +31,12 @@ class AperturaLuminancia(Preprocessor):
         self.espacio = espacio
 
     def apply(self, image: Image) -> Image:
-        # TODO: PENDIENTE DE IMPLEMENTAR.
-        raise NotImplementedError
+        forma = cv2.MORPH_ELLIPSE if self.forma == "elipse" else cv2.MORPH_RECT
+        elemento = cv2.getStructuringElement(forma, (self.ksize, self.ksize))
+        if self.espacio == "hsv":
+            h, s, v = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
+            v = cv2.morphologyEx(v, cv2.MORPH_OPEN, elemento)
+            return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
+        l, a, b = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2LAB))
+        l = cv2.morphologyEx(l, cv2.MORPH_OPEN, elemento)
+        return cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR) 

@@ -1,7 +1,5 @@
-"""Normalización cromática (rgb normalizado).
-
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
+"""
+Normalización cromática (rgb normalizado).
 
 (r, g, b) = (R, G, B) / (R + G + B): quita la intensidad y deja la
 cromaticidad, reduciendo el efecto de las sombras sobre el color. La
@@ -14,16 +12,16 @@ from __future__ import annotations
 from apple_seg.core.types import Image
 from apple_seg.preprocessing.base import Preprocessor
 
+import numpy as np
 
 class NormalizacionCromatica(Preprocessor):
-    """rgb normalizado, reescalado a uint8 y devuelto en orden BGR.
+    """
+    rgb normalizado, reescalado a uint8 y devuelto en orden BGR.
 
     Args:
         escala: Factor al volver a uint8.
         eps: Evita dividir entre cero en píxeles negros.
 
-    Implementación prevista: NumPy en float32: image / (image.sum(axis=2, keepdims=True) + eps) * escala,
-        np.clip a [0, 255] y astype(np.uint8).
     """
 
     def __init__(self, escala: float = 255.0, eps: float = 1e-6, **kwargs) -> None:
@@ -32,5 +30,6 @@ class NormalizacionCromatica(Preprocessor):
         self.eps = eps
 
     def apply(self, image: Image) -> Image:
-        # TODO: PENDIENTE DE IMPLEMENTAR.
-        raise NotImplementedError
+        imagen = image.astype(np.float32)
+        suma = imagen.sum(axis=2, keepdims=True) + self.eps
+        return np.clip(imagen / suma * self.escala, 0, 255).astype(np.uint8)
