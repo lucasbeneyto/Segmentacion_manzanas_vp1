@@ -9,7 +9,7 @@ import numpy as np
 
 from apple_seg.core.types import Image, Mask
 from apple_seg.segmentation.base import Segmenter
-from apple_seg.segmentation.threshold_hsv import UmbralHSV
+from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 
 
 def _distancias_vecinos(lab: Image) -> tuple[np.ndarray, np.ndarray]:

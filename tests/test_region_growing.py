@@ -4,8 +4,8 @@ import cv2
 import numpy as np
 import pytest
 
-from apple_seg.segmentation.region_growing import CrecimientoRegiones
-from apple_seg.segmentation.region_growing import _alcanzables, _distancias_vecinos
+from apple_seg.segmentation.segmenters.region_growing import CrecimientoRegiones
+from apple_seg.segmentation.segmenters.region_growing import _alcanzables, _distancias_vecinos
 
 
 RANGOS_ROJO = [[[0, 130, 180], [10, 255, 255]], [[170, 130, 180], [179, 255, 255]]]

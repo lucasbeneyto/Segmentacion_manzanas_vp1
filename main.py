@@ -35,30 +35,20 @@ from apple_seg.evaluation.pixel_metrics import Dice, IoU, Precision, Recall  # n
 from apple_seg.pipeline import cross_validate, final_test  # noqa: E402
 from apple_seg.preprocessing import Chain  # noqa: E402
 from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
-from apple_seg.segmentation.EJEMPLO_segmentador import (  # noqa: E402
-    EjemploRefinador,
+from apple_seg.segmentation.refiners.EJEMPLO_refinador import EjemploRefinador  # noqa: E402
+from apple_seg.segmentation.segmenters.EJEMPLO_segmentador import (  # noqa: E402
     EjemploSegmentador,
     EjemploSegmentadorConAjuste,
 )
-from apple_seg.segmentation.kmeans import KMeansLab  # noqa: E402
-from apple_seg.segmentation.mean_shift import MeanShiftLab  # noqa: E402
-from apple_seg.segmentation.region_growing import CrecimientoRegiones  # noqa: E402
-from apple_seg.segmentation.threshold import Otsu, UmbralFijo  # noqa: E402
-from apple_seg.segmentation.threshold_hsv import UmbralHSV  # noqa: E402
-from apple_seg.segmentation.watershed import WatershedHSV  # noqa: E402
+from apple_seg.segmentation.segmenters.kmeans import KMeansLab  # noqa: E402
+from apple_seg.segmentation.segmenters.mean_shift import MeanShiftLab  # noqa: E402
+from apple_seg.segmentation.segmenters.region_growing import CrecimientoRegiones  # noqa: E402
+from apple_seg.segmentation.segmenters.threshold import Otsu, UmbralFijo  # noqa: E402
+from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV  # noqa: E402
+from apple_seg.segmentation.segmenters.watershed import WatershedHSV  # noqa: E402
 
 
 # --------------------------------------------------------------- experimentos
-#
-# Los experimentos de segmentación (umbral_hsv ... mean_shift_lab) venían de los
-# YAML de configs/experiments/. Los comentarios con los resultados se copian tal
-# cual, pero son CIFRAS HISTÓRICAS: salen de una partición ya eliminada
-# (configs/folds_manzanas.json, 5 folds sobre las 100 imágenes), que incluía las
-# 20 imágenes que hoy son test interno. Tanto esas cifras como los parámetros
-# elegidos con ellas (en particular RANGOS_HSV_CALIBRADO) están PENDIENTES DE
-# RECALIBRAR solo con las 80 imágenes de dev y los 4 folds de configs/folds.json.
-# Ver docs/decisiones.md, entrada 2026-12-05.
-
 
 def metricas_por_defecto() -> list:
     """Métricas de todos los experimentos. IoU es el criterio de elección."""
@@ -81,7 +71,6 @@ RANGOS_HSV_CALIBRADO = [
     [[0, 130, 180], [32, 255, 255]],
     [[160, 130, 180], [179, 255, 255]],
 ]
-
 
 def experimento_ejemplo() -> dict:
     """EJEMPLO: 2 preprocesadores x 2 segmentadores x 2 métricas = 4 combinaciones.

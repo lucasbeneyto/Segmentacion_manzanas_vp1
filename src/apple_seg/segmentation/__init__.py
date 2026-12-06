@@ -4,22 +4,13 @@ Convierte una imagen (ya preprocesada) en una máscara binaria donde True marca
 los píxeles de manzana. Solo se emplean técnicas clásicas de visión por
 computador, las estudiadas en la asignatura.
 
-Clase padre del bloque: `Segmenter`.
-Refinamiento opcional posterior: `MaskRefiner` (morfología, filtrado por
-forma, ...), que forma parte de este bloque porque opera sobre máscaras, no
-sobre imágenes.
+Organización:
+    base.py      Clases padre comunes al bloque: `Segmenter` y `MaskRefiner`.
+    segmenters/  Segmentadores: imagen -> máscara.
+    refiners/    Refinadores de máscara (postprocesado): máscara -> máscara.
 
-Segmentadores disponibles:
-    threshold      : UmbralFijo, Otsu (canal a* de Lab)
-    threshold_hsv  : UmbralHSV
-    kmeans         : KMeansLab
-    region_growing : CrecimientoRegiones
-    watershed      : WatershedHSV
-    mean_shift     : MeanShiftLab
-
-Los segmentadores nuevos van en módulos de esta carpeta y se usan
-importándolos desde `main.py`. `EJEMPLO_segmentador.py` es la plantilla a
-copiar; no forma parte del sistema final.
+Lo nuevo se añade como módulo dentro de la subcarpeta que corresponda y se usa
+importándolo desde `main.py`.
 """
 
 from apple_seg.segmentation.base import MaskRefiner, Segmenter

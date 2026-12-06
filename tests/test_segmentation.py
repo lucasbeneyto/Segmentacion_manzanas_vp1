@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import pytest
 
-from apple_seg.segmentation.threshold import Otsu, UmbralFijo
-from apple_seg.segmentation.threshold_hsv import UmbralHSV
+from apple_seg.segmentation.segmenters.threshold import Otsu, UmbralFijo
+from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 from apple_seg.segmentation import Segmenter
 
 

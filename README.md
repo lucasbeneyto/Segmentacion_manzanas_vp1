@@ -65,7 +65,7 @@ Proyecto_VP_segmentacion/
 │   ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
 │   ├── data/           ImageLoader, AppleDataset, splits
 │   ├── preprocessing/  BLOQUE 1  (base.py, EJEMPLO_preprocesador.py)
-│   ├── segmentation/   BLOQUE 2  (base.py + 6 familias de segmentadores)
+│   ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
 │   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
 │   ├── pipeline.py     cross_validate(), final_test()
 │   └── reporting.py    tablas y figuras de la memoria
@@ -204,18 +204,26 @@ class Segmenter(ABC):
 
 **Ficheros del bloque**
 
-| Fichero | Contenido |
-|---|---|
-| `base.py` | `Segmenter` + `MaskRefiner` (clases padre) |
-| `threshold.py` | `UmbralFijo`, `Otsu` (canal a* de Lab) |
-| `threshold_hsv.py` | `UmbralHSV` (rangos HSV; máscara candidata del resto) |
-| `kmeans.py` | `KMeansLab` |
-| `region_growing.py` | `CrecimientoRegiones` |
-| `watershed.py` | `WatershedHSV` |
-| `mean_shift.py` | `MeanShiftLab` |
-| `EJEMPLO_segmentador.py` | plantilla comentada a copiar — **no forma parte del sistema** |
+```
+segmentation/
+├── base.py              Segmenter + MaskRefiner (clases padre, comunes al bloque)
+├── segmenters/          imagen -> máscara
+│   ├── threshold.py         UmbralFijo, Otsu (canal a* de Lab)
+│   ├── threshold_hsv.py     UmbralHSV (rangos HSV; máscara candidata del resto)
+│   ├── kmeans.py            KMeansLab
+│   ├── region_growing.py    CrecimientoRegiones
+│   ├── watershed.py         WatershedHSV
+│   ├── mean_shift.py        MeanShiftLab
+│   └── EJEMPLO_segmentador.py   plantilla — no forma parte del sistema
+└── refiners/            máscara -> máscara (postprocesado)
+    └── EJEMPLO_refinador.py     plantilla — no forma parte del sistema
+```
 
-Los segmentadores nuevos van en módulos nuevos, agrupados por familia.
+En `segmentation/` solo queda lo común a segmentadores y refinadores (`base.py`).
+Lo que comparten únicamente los segmentadores entre sí (p. ej. `UmbralHSV` como
+máscara candidata, o las funciones de vecindad de `region_growing`) vive dentro de
+`segmenters/`. Los segmentadores nuevos van en módulos nuevos de `segmenters/`,
+agrupados por familia.
 
 **Refinado de máscara** — `segmentation.MaskRefiner`
 
@@ -227,8 +235,8 @@ class MaskRefiner(ABC):
 
 Los refinadores concretos (morfología, relleno de huecos, filtrado por área o por
 forma, separación de objetos en contacto…) los implementa el equipo con la misma
-mecánica. Si hacen falta varios pasos, se escribe un refinador que los haga todos.
-Plantilla: clase `EjemploRefinador` en `EJEMPLO_segmentador.py`.
+mecánica, en módulos de `segmentation/refiners/`. Si hacen falta varios pasos, se
+escribe un refinador que los haga todos. Plantilla: `refiners/EJEMPLO_refinador.py`.
 
 ---
 
@@ -293,7 +301,7 @@ estable (`reporting.tabla_cv`).
 Dos pasos, sin tocar el pipeline ni el código de nadie:
 
 ```python
-# 1. src/apple_seg/segmentation/umbral_color.py
+# 1. src/apple_seg/segmentation/segmenters/umbral_color.py
 class UmbralHSV(Segmenter):
     def __init__(self, h=(0, 20), **kwargs):
         super().__init__(h=h, **kwargs)
@@ -304,7 +312,7 @@ class UmbralHSV(Segmenter):
 
 ```python
 # 2. main.py: importarlo y añadirlo a la lista de un experimento
-from apple_seg.segmentation.umbral_color import UmbralHSV
+from apple_seg.segmentation.segmenters.umbral_color import UmbralHSV
 
 def experimento_color():
     return {

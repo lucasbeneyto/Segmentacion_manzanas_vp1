@@ -1,14 +1,13 @@
-"""EJEMPLO — plantilla de un segmentador y de un refinador de máscara.
-NO forma parte del sistema final.
+"""EJEMPLO — plantilla de un segmentador. NO forma parte del sistema final.
 
-Este fichero existe solo para enseñar cómo se implementan un `Segmenter` y
-un `MaskRefiner`. Las técnicas que aplican (umbral fijo sobre el
-canal rojo, y apertura morfológica) son deliberadamente triviales: no son una
-propuesta de método para el proyecto.
+Este fichero existe solo para enseñar cómo se implementa un `Segmenter`. La
+técnica que aplica (umbral fijo sobre el canal rojo) es deliberadamente
+trivial: no es una propuesta de método para el proyecto. La plantilla de un
+refinador de máscara está en `refiners/EJEMPLO_refinador.py`.
 
 Para crear un segmentador real:
-    1. Copia este fichero con el nombre de la familia de métodos
-       (p. ej. `color_threshold.py`).
+    1. Copia este fichero en esta carpeta con el nombre de la familia de
+       métodos (p. ej. `color_threshold.py`).
     2. Cambia el nombre de la clase.
     3. Implementa `segment` respetando el contrato (ver README, sección 4.3).
     4. Si el método necesita estimar parámetros a partir de imágenes,
@@ -21,11 +20,10 @@ from __future__ import annotations
 
 from typing import Iterable
 
-import cv2
 import numpy as np
 
 from apple_seg.core.types import Image, Mask, Sample
-from apple_seg.segmentation.base import MaskRefiner, Segmenter
+from apple_seg.segmentation.base import Segmenter
 
 
 class EjemploSegmentador(Segmenter):
@@ -85,23 +83,3 @@ class EjemploSegmentadorConAjuste(Segmenter):
     def segment(self, image: Image) -> Mask:
         return image[:, :, 2] > self.umbral_
 
-
-class EjemploRefinador(MaskRefiner):
-    """EJEMPLO: apertura morfológica sobre la máscara. NO es una propuesta de método.
-
-    Plantilla de `MaskRefiner`: bool (H, W) -> bool (H, W). Los refinadores se
-    declaran aparte del segmentador para poder medir en las tablas cuánto
-    aportan, en lugar de esconderlos dentro de `segment`.
-
-    Args:
-        ksize: Lado del elemento estructurante elíptico.
-    """
-
-    def __init__(self, ksize: int = 5, **kwargs) -> None:
-        super().__init__(ksize=ksize, **kwargs)
-        self.ksize = ksize
-
-    def apply(self, mask: Mask) -> Mask:
-        elemento = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (self.ksize, self.ksize))
-        abierta = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, elemento)
-        return abierta.astype(bool)
