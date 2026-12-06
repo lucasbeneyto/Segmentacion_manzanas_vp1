@@ -329,3 +329,94 @@ Formato: una entrada por decisión.
   imagen original, así que en la etapa 2 los preprocesados que cambian el color
   salen penalizados. Se resuelve haciendo que los umbrales se aprendan en `fit`
   para cada combinación.
+
+---
+
+### 2026-12-06 — Eliminar Specificity y conservar FPR
+
+- **Contexto:** en una imagen típica, alrededor del 95 % es fondo. Specificity puede
+  ser alta aunque la detección de fruta sea deficiente.
+- **Decisión:** retirar Specificity, que equivale a `1 - FPR` cuando hay fondo. FPR
+  indica directamente qué proporción del fondo se clasifica por error como fruta.
+
+---
+
+### 2026-12-06 — Eliminar Dice y conservar IoU
+
+- **Decisión:** para un mismo par de máscaras, `Dice = 2 * IoU / (1 + IoU)` cuando
+  las métricas están definidas. Se conserva IoU porque también interviene en la
+  correspondencia entre regiones y en Panoptic Quality.
+
+---
+
+### 2026-12-06 — Accuracy como indicador descriptivo
+
+- **Contexto:** el predominio del fondo permite obtener Accuracy alta incluso sin
+  detectar ninguna manzana.
+- **Decisión:** se conserva como indicador general, sin utilizarla para seleccionar
+  los mejores algoritmos.
+
+---
+
+### 2026-12-06 — IoU y Object F1 global como métricas principales
+
+- **Decisión:** informar de ambas. IoU mide superficie y las regiones grandes aportan
+  más píxeles. Object F1 global mide detección y cada región cuenta por igual. Un buen
+  solapamiento puede ocultar regiones no detectadas, y detectarlas no garantiza buenos contornos.
+- **Alternativas consideradas:** media de posiciones, elegir líderes de ambos rankings,
+  frente de Pareto y medias aritmética y armónica de las dos métricas.
+- **Pendiente:** acordar el criterio automático definitivo. Por ahora se ordena cada
+  métrica por separado, con la misma cobertura de validación, y las etapas eligen por IoU.
+
+---
+
+### 2026-12-06 — Evaluación global por objetos
+
+- **Decisión:** acumular TP, FP y FN una vez por imagen de validación y configuración.
+  Así cada región cuenta por igual, con independencia de cuántas haya en su fotografía.
+  Precision global = `TP / (TP + FP)`; Recall global = `TP / (TP + FN)`;
+  F1 global = `2TP / (2TP + FP + FN)`. Se conserva la convención del evaluador si el
+  denominador es cero: 1 si no hay FP ni FN, 0 en otro caso.
+- **Consecuencia:** se informan estos valores junto a las medias y desviaciones entre
+  folds. Los globales no son promedios por imagen ni por fold y no incluyen test.
+
+---
+
+### 2026-12-06 — Correspondencia entre objetos
+
+- **Decisión:** usar componentes conectados por ocho vecinos y correspondencia uno a
+  uno con IoU estrictamente mayor que 0,25 para Object Precision, Recall y F1. Panoptic
+  Quality exige IoU estrictamente mayor que 0,5.
+- **Limitación:** el umbral 0,25 busca tolerar errores moderados de segmentación; es
+  provisional y no se ha optimizado. El emparejamiento voraz puede no maximizar el
+  número de correspondencias.
+
+---
+
+### 2026-12-06 — Regiones conectadas como aproximación a manzanas
+
+- **Contexto:** las referencias son máscaras binarias, no anotaciones individuales.
+  Algunas regiones contienen varias manzanas unidas.
+- **Consecuencia:** separar correctamente dos frutos a simple vista puede penalizarse
+  si aparecen unidos en la referencia. No hay verdaderos negativos por objeto porque
+  no existe un conjunto definido de candidatos negativos.
+- **Decisión:** medir sobre las máscaras originales sin refinarlas.
+
+---
+
+### 2026-12-06 — Hausdorff normalizada
+
+- **Decisión:** dividir la distancia de Hausdorff entre la diagonal de la imagen para
+  facilitar su interpretación. Si alguna máscara está vacía, la distancia no está
+  definida: se devuelve `NaN` y se excluye ese valor de las medias.
+
+---
+
+### 2026-12-06 — Refinadores de máscaras predichas
+
+- **Decisión:** se han implementado apertura, cierre, filtro por área, filtro por forma,
+  separación Watershed y reconstrucción Hough. Solo actúan sobre máscaras predichas.
+- **Pendiente:** medir los efectos con los parámetros provisionales antes de optimizar.
+  Hay que comprobar si los beneficios compensan la posible pérdida de fruta pequeña,
+  la unión o fragmentación de regiones y la incorporación de fondo. No se han medido
+  esos efectos en esta modificación.

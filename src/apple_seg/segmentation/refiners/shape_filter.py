@@ -1,40 +1,55 @@
-"""Filtrado de componentes conexas por forma.
+"""Filtrado de componentes conectados por forma."""
 
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
-
-Descarta regiones alargadas o poco compactas (ramas, tallos, hierba,
-franjas de cielo o de hojas) que superan el filtro de área pero no tienen
-forma de manzana. Circularidad C = 4·pi·área / perímetro² (1 = círculo).
-Riesgo: las manzanas tapadas por hojas tienen contornos irregulares y baja
-circularidad; los umbrales deben ser laxos.
-"""
-
-from __future__ import annotations
+import cv2
+import numpy as np
 
 from apple_seg.core.types import Mask
 from apple_seg.segmentation.base import MaskRefiner
 
 
 class FiltroForma(MaskRefiner):
-    """Elimina las componentes con circularidad o relación de aspecto fuera de rango.
+    """Conserva las regiones que cumplen los límites de circularidad y aspecto."""
 
-    Args:
-        circularidad_minima: Circularidad mínima. Rango a barrer: 0.35, 0.5, 0.65.
-        aspecto_minimo: Mínimo de ancho/alto del bounding box.
-        aspecto_maximo: Máximo de ancho/alto del bounding box.
-
-    Implementación prevista: cv2.findContours, cv2.contourArea y cv2.arcLength para la
-        circularidad, cv2.boundingRect para el aspecto, y volver a dibujar solo
-        los contornos que pasan con cv2.drawContours (rellenos).
-    """
-
-    def __init__(self, circularidad_minima: float = 0.35, aspecto_minimo: float = 0.5, aspecto_maximo: float = 2.0, **kwargs) -> None:
-        super().__init__(circularidad_minima=circularidad_minima, aspecto_minimo=aspecto_minimo, aspecto_maximo=aspecto_maximo, **kwargs)
+    def __init__(
+        self,
+        circularidad_minima: float = 0.35,
+        aspecto_minimo: float = 0.5,
+        aspecto_maximo: float = 2.0,
+        **kwargs,
+    ) -> None:
+        super().__init__(
+            circularidad_minima=circularidad_minima,
+            aspecto_minimo=aspecto_minimo,
+            aspecto_maximo=aspecto_maximo,
+            **kwargs,
+        )
         self.circularidad_minima = circularidad_minima
         self.aspecto_minimo = aspecto_minimo
         self.aspecto_maximo = aspecto_maximo
 
     def apply(self, mask: Mask) -> Mask:
-        # TODO: PENDIENTE DE IMPLEMENTAR. Debe devolver bool con la misma forma.
-        raise NotImplementedError
+        # Etiquetamos las regiones con la misma conectividad que el evaluador.
+        numero, etiquetas, datos, _ = cv2.connectedComponentsWithStats(
+            mask.astype(np.uint8), connectivity=8
+        )
+        regiones_validas = np.zeros(numero, dtype=bool)
+
+        for etiqueta in range(1, numero):
+            x, y, ancho, alto, area = datos[etiqueta]
+            # Relación de aspecto = ancho / alto.
+            aspecto = ancho / alto
+            if not self.aspecto_minimo <= aspecto <= self.aspecto_maximo:
+                continue
+
+            region = (etiquetas[y:y + alto, x:x + ancho] == etiqueta).astype(np.uint8)
+            contornos, _ = cv2.findContours(region, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+            perimetro = sum(cv2.arcLength(contorno, True) for contorno in contornos)
+            if perimetro == 0:
+                continue
+
+            # Circularidad = 4 * pi * área / perímetro².
+            circularidad = 4 * np.pi * area / perimetro**2
+            regiones_validas[etiqueta] = circularidad >= self.circularidad_minima
+
+        # Recuperamos los píxeles originales, incluidos los bordes de los agujeros.
+        return regiones_validas[etiquetas]

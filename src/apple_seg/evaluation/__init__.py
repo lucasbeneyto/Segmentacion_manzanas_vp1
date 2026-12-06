@@ -11,7 +11,7 @@ Orquestador: `Evaluator`, que recorre predicciones y métricas y devuelve la
 tabla larga de resultados; el pipeline le añade las columnas `fold` y `split`.
 
 Métricas disponibles:
-    pixel_metrics    : Accuracy, Precision, Recall, FPR, Specificity, IoU, Dice
+    pixel_metrics    : Accuracy, Precision, Recall, FPR, IoU
     object_metrics   : ObjectPrecision, ObjectRecall, ObjectF1, PanopticQuality,
                        CountError
     distance_metrics : Hausdorff

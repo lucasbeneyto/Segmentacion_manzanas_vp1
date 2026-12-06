@@ -46,14 +46,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 import pandas as pd  # noqa: E402
 
+from apple_seg.data.splits import (  # noqa: E402
+    CLAVE_DEV,
+    CLAVE_TEST,
+    CLAVE_TRAIN,
+    CLAVE_VAL,
+    load_folds,
+    load_split,
+)
+from apple_seg.evaluation.distance_metrics import Hausdorff  # noqa: E402
 from apple_seg.evaluation.object_metrics import (  # noqa: E402
     CountError,
     ObjectF1,
     ObjectPrecision,
     ObjectRecall,
+    PanopticQuality,
 )
-from apple_seg.evaluation.pixel_metrics import Dice, IoU, Precision, Recall  # noqa: E402
-from apple_seg.pipeline import RESULTS_DIR, cross_validate, final_test  # noqa: E402
+from apple_seg.evaluation.pixel_metrics import FPR, Accuracy, IoU, Precision, Recall  # noqa: E402
+from apple_seg.pipeline import (  # noqa: E402
+    FOLDS_PATH,
+    RESULTS_DIR,
+    SPLIT_PATH,
+    cross_validate,
+    final_test,
+)
 from apple_seg.preprocessing import (  # noqa: E402
     AperturaLuminancia,
     Chain,
@@ -65,7 +81,7 @@ from apple_seg.preprocessing import (  # noqa: E402
     RealceDoG,
 )
 from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
-from apple_seg.reporting import tabla_cv  # noqa: E402
+from apple_seg.reporting import clasificaciones_cv  # noqa: E402
 from apple_seg.segmentation import RefinerChain  # noqa: E402
 from apple_seg.segmentation.refiners import (  # noqa: E402
     AperturaMascara,
@@ -95,20 +111,23 @@ from apple_seg.segmentation.segmenters.EJEMPLO_segmentador import (  # noqa: E40
 
 
 def metricas_por_defecto() -> list:
-    """Métricas de todos los experimentos. IoU es el criterio de elección."""
+    """Las once métricas de los experimentos por etapas."""
     return [
         IoU(),
-        Dice(),
+        Accuracy(),
         Precision(),
         Recall(),
+        FPR(),
         ObjectPrecision(),
         ObjectRecall(),
         ObjectF1(),
+        PanopticQuality(),
         CountError(),
+        Hausdorff(),
     ]
 
 
-# Métrica con la que cada etapa elige a sus finalistas.
+# Criterio automático provisional; también se informa de Object F1 global.
 METRICA_PRINCIPAL = IoU()
 BASELINE = "baseline"
 
@@ -133,7 +152,7 @@ def experimento_ejemplo() -> dict:
             EjemploSegmentador(umbral=150, refiner=EjemploRefinador(ksize=5), name="umbral_fijo"),
             EjemploSegmentadorConAjuste(percentil=10.0, name="umbral_ajustado"),
         ],
-        "metricas": [IoU(), Dice()],
+        "metricas": [IoU(), Precision()],
     }
 
 
@@ -211,19 +230,32 @@ def rangos_hsv(h_max: int, h_rojo: int | None, s_min: int, v_min: int) -> list:
 # ----------------------------------------------- selección entre etapas
 
 
+def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
+    """Pares (fold, imagen) de validación que deben aparecer para cada combinación."""
+    folds = load_folds(FOLDS_PATH)
+    split = load_split(SPLIT_PATH)
+    dev, test = set(split[CLAVE_DEV]), set(split[CLAVE_TEST])
+    for fold in folds:
+        ids = set(fold[CLAVE_TRAIN]) | set(fold[CLAVE_VAL])
+        if ids != dev or ids & test:
+            raise ValueError("Los folds deben repartir únicamente el conjunto de desarrollo.")
+    return {(i, imagen) for i, fold in enumerate(folds) for imagen in fold[CLAVE_VAL][:limit]}
+
+
 @lru_cache(maxsize=None)
 def _ranking(etapas: tuple[str, ...], eje: str) -> tuple[str, ...]:
     """Ids del eje ("segmenter_id" o "preprocessor_id") ordenados de mejor a peor.
 
-    Lee los resultados guardados de las etapas indicadas y los ordena con
-    `tabla_cv` por METRICA_PRINCIPAL. Un id cuenta por su mejor combinación.
-    Falla, en vez de elegir con datos que no valen, si alguna etapa no se ha
-    ejecutado o si su último run se hizo con --limit.
+    Un id cuenta por su mejor combinación según el criterio automático provisional.
+    Rechaza resultados limitados, parciales o incompatibles con la validación actual.
     """
     tablas = []
+    metricas = metricas_por_defecto()
+    ids_metricas = {metrica.id for metrica in metricas}
+    validacion = _validacion_esperada()
     for etapa in etapas:
         carpeta = RESULTS_DIR / etapa
-        if not (carpeta / "metrics.csv").is_file():
+        if not all((carpeta / fichero).is_file() for fichero in ("metrics.csv", "params.json")):
             raise RuntimeError(
                 f"Este experimento elige a partir de los resultados de '{etapa}', que aún "
                 f"no se ha ejecutado. Lánzalo antes: python main.py {etapa}"
@@ -234,8 +266,34 @@ def _ranking(etapas: tuple[str, ...], eje: str) -> tuple[str, ...]:
                 f"El último run de '{etapa}' se hizo con --limit {params['limit']}: sus "
                 f"resultados no valen para elegir. Relánzalo completo: python main.py {etapa}"
             )
-        tablas.append(pd.read_csv(carpeta / "metrics.csv"))
-    tabla = tabla_cv(pd.concat(tablas, ignore_index=True), metrica_principal=METRICA_PRINCIPAL)
+        if (
+            params.get("fase") != "cv"
+            or "limit" not in params
+            or params.get("errores") != []
+            or {m["id"] for m in params.get("metricas", [])} != ids_metricas
+            or not params.get("preprocesadores")
+            or not params.get("segmentadores")
+        ):
+            raise RuntimeError(f"Resultados incompletos o incompatibles de '{etapa}'. Relánzala.")
+        combinaciones = {
+            (pre["id"], seg["id"])
+            for pre in params["preprocesadores"]
+            for seg in params["segmentadores"]
+        }
+        try:
+            tabla = pd.read_csv(carpeta / "metrics.csv")
+            orden = clasificaciones_cv(tabla, validacion, combinaciones, metricas)
+        except ValueError as error:
+            mensaje = f"Resultados incompatibles de '{etapa}': {error} Relánzala."
+            raise RuntimeError(mensaje) from error
+        tablas.append(orden[METRICA_PRINCIPAL.id])
+
+    # Una variante puede aparecer en dos etapas; no mezclamos sus recuentos.
+    tabla = pd.concat(tablas).sort_values(
+        (METRICA_PRINCIPAL.id, "media"),
+        ascending=not METRICA_PRINCIPAL.higher_is_better,
+        kind="stable",
+    )
     return tuple(dict.fromkeys(tabla.index.get_level_values(eje)))
 
 
@@ -600,7 +658,31 @@ def main(
     componentes = EXPERIMENTOS[experimento]()
 
     if fase == "cv":
-        cross_validate(experimento, **componentes, limit=limit)
+        validacion = _validacion_esperada(limit)
+        tabla = cross_validate(experimento, **componentes, limit=limit)
+        _ranking.cache_clear()
+        if experimento != "ejemplo":
+            combinaciones = {
+                (pre.id, seg.id)
+                for pre in componentes["preprocesadores"]
+                for seg in componentes["segmentadores"]
+            }
+            try:
+                orden = clasificaciones_cv(
+                    tabla, validacion, combinaciones, componentes["metricas"]
+                )
+            except ValueError as error:
+                print(f"No se generan clasificaciones: {error}")
+                return 0
+            columnas = [
+                ("iou", "media"), ("iou", "std"), ("object_precision", "global"),
+                ("object_recall", "global"), ("object_f1", "global"),
+                ("object_tp", "total"), ("object_fp", "total"), ("object_fn", "total"),
+            ]
+            etiqueta = " (prueba limitada)" if limit is not None else ""
+            for nombre, clasificacion in orden.items():
+                print(f"\nClasificación por {nombre}{etiqueta} (primeras 10):")
+                print(clasificacion[columnas].head(10).round(3).to_string())
         return 0
 
     if fase == "test":

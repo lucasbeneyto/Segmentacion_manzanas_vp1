@@ -25,13 +25,15 @@ import pandas as pd
 
 from apple_seg.core.types import Image, Mask, Prediction, Sample
 from apple_seg.evaluation.base import Metric
+from apple_seg.evaluation.evaluator import METRICAS_OBJETOS, Evaluator
+from apple_seg.evaluation.object_metrics import ObjectF1, ObjectPrecision, ObjectRecall
 
 
 # ------------------------------------------------------------------- tablas
 
 
 def tabla_cv(
-    tabla: pd.DataFrame, metrica_principal: Metric | None = None, decimales: int = 3
+    tabla: pd.DataFrame, metrica_principal: Metric | None = None, decimales: int | None = 3
 ) -> pd.DataFrame:
     """Combinación x métrica con media ± desviación ENTRE FOLDS.
 
@@ -84,7 +86,71 @@ def tabla_cv(
         ancha = ancha.sort_values(
             (metrica_principal.id, "media"), ascending=not metrica_principal.higher_is_better
         )
-    return ancha.round(decimales)
+    return ancha if decimales is None else ancha.round(decimales)
+
+
+def clasificaciones_cv(
+    tabla: pd.DataFrame,
+    validacion: set[tuple[int, str]],
+    combinaciones: set[tuple[str, str]],
+    metricas: Sequence[Metric],
+) -> dict[str, pd.DataFrame]:
+    """Clasificaciones de validación por IoU y F1 global, con la misma cobertura."""
+    ejes = ["preprocessor_id", "segmenter_id"]
+    muestra = ["fold", "sample_id"]
+    recuentos = ["object_tp", "object_fp", "object_fn"]
+    columnas = [*ejes, *muestra, "split", "metric", "value", *recuentos]
+    if not set(columnas) <= set(tabla.columns):
+        raise ValueError("El CSV no tiene todas las columnas de validación y recuentos.")
+
+    val = tabla[tabla["split"] == "val"]
+    por_id = {metrica.id: metrica for metrica in metricas}
+    # FPR y Hausdorff pueden faltar para una imagen si no están definidas.
+    obligatorias = set(por_id) - {"fpr", "hausdorff"}
+    if val.duplicated([*ejes, *muestra, "metric"]).any():
+        raise ValueError("Hay métricas duplicadas para una misma combinación e imagen.")
+    if set(val[ejes].itertuples(index=False, name=None)) != combinaciones:
+        raise ValueError("Las combinaciones del CSV no coinciden con las esperadas.")
+    if not set(val["metric"]) <= set(por_id) or val["value"].isna().any():
+        raise ValueError("El CSV contiene métricas desconocidas o valores vacíos.")
+
+    for (pre, seg), grupo in val.groupby(ejes, sort=False):
+        por_metrica = {
+            nombre: set(filas[muestra].itertuples(index=False, name=None))
+            for nombre, filas in grupo.groupby("metric", sort=False)
+        }
+        if any(por_metrica.get(nombre) != validacion for nombre in obligatorias) or any(
+            not ids <= validacion for ids in por_metrica.values()
+        ):
+            raise ValueError(f"Cobertura de validación incompatible para {pre}+{seg}.")
+
+    # Los recuentos están repetidos en tres métricas: usamos solo una fila por imagen.
+    objetos = val[val["metric"] == "object_f1"]
+    if objetos[recuentos].isna().any().any():
+        raise ValueError("Faltan recuentos por objeto en las filas de Object F1.")
+    filas = objetos.to_dict("records")
+    for nombre in METRICAS_OBJETOS:
+        if nombre != "object_f1":
+            filas.extend(objetos.assign(metric=nombre).to_dict("records"))
+    evaluador = Evaluator([ObjectPrecision(), ObjectRecall(), ObjectF1()])
+    # El resumen usa los recuentos para el valor global, no los valores por imagen.
+    globales = pd.DataFrame(evaluador.summarize(filas))
+    valores = globales.pivot(index=ejes, columns="metric", values="global_value")
+    valores.columns = pd.MultiIndex.from_product([valores.columns, ["global"]])
+    totales = globales[globales["metric"] == "object_f1"].set_index(ejes)[recuentos]
+    totales.columns = pd.MultiIndex.from_product([recuentos, ["total"]])
+
+    resumen = tabla_cv(val, decimales=None).join(valores).join(totales)
+    return {
+        "iou": resumen.sort_values(
+            ("iou", "media"), ascending=not por_id["iou"].higher_is_better, kind="stable"
+        ),
+        "object_f1": resumen.sort_values(
+            ("object_f1", "global"),
+            ascending=not por_id["object_f1"].higher_is_better,
+            kind="stable",
+        ),
+    }
 
 
 def tabla_test(tabla: pd.DataFrame, decimales: int = 3) -> pd.DataFrame:

@@ -10,11 +10,9 @@ Puntos clave:
       confusiones y calcular el valor global, p. ej. IoU "dataset-level").
     - `higher_is_better` permite que el reporting ordene y resalte las tablas
       automáticamente, sin casos especiales por métrica.
-    - Casos degenerados (predicción y GT vacías): se devuelve `empty_value`
-      explícitamente, en lugar de NaN silencioso. La convención del proyecto es
-      1.0 cuando ambas están vacías (acierto perfecto) y 0.0 cuando solo una lo
-      está. Esto debe aplicarse igual en TODAS las métricas.
-
+    - Cada métrica trata las máscaras vacías según su fórmula y sus convenciones.
+      Si no se puede calcular y no hay una convención definida, devuelve NaN.
+      El evaluador excluye esos resultados de las estadísticas.
 
       Por tanto, tenemos tres características fundamentales:
         - Muchísimo fondo respecto a la superficie de las manzanas.
