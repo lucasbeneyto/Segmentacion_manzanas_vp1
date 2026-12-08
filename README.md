@@ -99,7 +99,7 @@ como atributo de clase (nombre por defecto de todas las instancias, como hacen l
 métricas: `name = "iou"`) o pasarse al constructor (solo esa instancia, como hacen
 los experimentos de `main.py`: `UmbralHSV(..., name="hsv_estricto")`). Si no
 hay ninguno, se genera a partir de la clase y sus parámetros
-(`EjemploSegmentador(umbral=150)`), de modo que dos configuraciones del mismo método
+(`UmbralFijo(umbral=150)`), de modo que dos configuraciones del mismo método
 nunca se confunden. **Un `name` no puede
 contener `+`**, que separa preprocesador y segmentador en el id de cada combinación.
 
@@ -169,18 +169,17 @@ es el **baseline obligatorio** de todo experimento.
 ```
 preprocessing/
 ├── base.py                     Preprocessor (clase padre) + Chain
-├── gaussian.py                 FiltroGaussiano          (pendiente)
-├── bilateral.py                FiltroBilateral          (pendiente)
-├── clahe.py                    ClaheLuminancia          (pendiente)
-├── chromatic_normalization.py  NormalizacionCromatica   (pendiente)
-├── percentile_stretch.py       EstiramientoPercentiles  (pendiente)
-├── luminance_opening.py        AperturaLuminancia       (pendiente)
-├── dog_sharpening.py           RealceDoG                (pendiente)
-└── EJEMPLO_preprocesador.py    plantilla — no forma parte del sistema
+├── gaussian.py                 FiltroGaussiano
+├── bilateral.py                FiltroBilateral
+├── clahe.py                    ClaheLuminancia
+├── chromatic_normalization.py  NormalizacionCromatica
+├── percentile_stretch.py       EstiramientoPercentiles
+├── luminance_opening.py        AperturaLuminancia
+└── dog_sharpening.py           RealceDoG
 ```
 
-Cada preprocesador es independiente, en su propio fichero; las combinaciones se montan con `Chain` en los
-experimentos de `main.py`.
+Cada preprocesador es independiente, en su propio fichero; las combinaciones se montan con `Chain`
+dentro del espacio de búsqueda de `main.py`.
 
 ---
 
@@ -218,21 +217,20 @@ class Segmenter(ABC):
 segmentation/
 ├── base.py              Segmenter + MaskRefiner (clases padre, comunes al bloque)
 ├── segmenters/          imagen -> máscara
-│   ├── threshold.py         UmbralFijo, Otsu (canal a* de Lab)
-│   ├── threshold_hsv.py     UmbralHSV (rangos HSV; máscara candidata del resto)
-│   ├── kmeans.py            KMeansLab
-│   ├── region_growing.py    CrecimientoRegiones
-│   ├── watershed.py         WatershedHSV
-│   ├── mean_shift.py        MeanShiftLab
-│   └── EJEMPLO_segmentador.py   plantilla — no forma parte del sistema
+│   ├── threshold.py            UmbralFijo, Otsu (canales a*/b* de Lab)
+│   ├── threshold_chromatic.py  UmbralCromatico (canal cromático a medida; umbral aprendido en fit)
+│   ├── threshold_hsv.py        UmbralHSV (rangos HSV; máscara candidata del resto)
+│   ├── kmeans.py               KMeansLab
+│   ├── region_growing.py       CrecimientoRegiones
+│   ├── watershed.py            WatershedHSV
+│   └── mean_shift.py           MeanShiftLab
 └── refiners/            máscara -> máscara (postprocesado), uno por fichero
-    ├── opening.py               AperturaMascara      (pendiente)
-    ├── closing.py               CierreMascara        (pendiente)
-    ├── area_filter.py           FiltroArea           (pendiente)
-    ├── shape_filter.py          FiltroForma          (pendiente)
-    ├── distance_watershed.py    SeparacionWatershed  (pendiente)
-    ├── hough_circles.py         ReconstruccionHough  (pendiente)
-    └── EJEMPLO_refinador.py     plantilla — no forma parte del sistema
+    ├── opening.py               AperturaMascara
+    ├── closing.py               CierreMascara
+    ├── area_filter.py           FiltroArea
+    ├── shape_filter.py          FiltroForma
+    ├── distance_watershed.py    SeparacionWatershed
+    └── hough_circles.py         ReconstruccionHough
 ```
 
 En `segmentation/` solo queda lo común a segmentadores y refinadores (`base.py`).
@@ -252,7 +250,7 @@ class MaskRefiner(ABC):
 Los refinadores concretos (morfología, relleno de huecos, filtrado por área o por
 forma, separación de objetos en contacto…) los implementa el equipo con la misma
 mecánica, en módulos de `segmentation/refiners/`. Si hacen falta varios pasos, se
-escribe un refinador que los haga todos. Plantilla: `refiners/EJEMPLO_refinador.py`.
+encadenan con `RefinerChain` en el espacio de búsqueda de `main.py`.
 
 ---
 
@@ -332,33 +330,39 @@ globales se calculan sobre esos totales, no promediando imágenes ni folds.
 
 ## 5. Cómo se añade un método nuevo
 
-Dos pasos, sin tocar el pipeline ni el código de nadie:
+Dos pasos, sin tocar el pipeline ni el código de nadie. El método entra en la
+búsqueda de hiperparámetros con **su propio estudio** de Optuna:
 
 ```python
-# 1. src/apple_seg/segmentation/segmenters/umbral_color.py
-class UmbralHSV(Segmenter):
-    def __init__(self, h=(0, 20), **kwargs):
-        super().__init__(h=h, **kwargs)
-        self.h = h
+# 1. src/apple_seg/segmentation/segmenters/umbral_color.py — el segmentador
+class UmbralColor(Segmenter):
+    def __init__(self, h_max=20, **kwargs):
+        super().__init__(h_max=h_max, **kwargs)
+        self.h_max = h_max
     def segment(self, image):
         ...  # devuelve máscara bool (H, W)
 ```
 
 ```python
-# 2. main.py: importarlo y añadirlo a la lista de un experimento
-from apple_seg.segmentation.segmenters.umbral_color import UmbralHSV
+# 2. main.py: un constructor que, dado un intento de Optuna, define el espacio
+#    de búsqueda propio del método, y su alta en METODOS.
+from apple_seg.segmentation.segmenters.umbral_color import UmbralColor
 
-def experimento_color():
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [UmbralHSV(h=(0, 20)), UmbralHSV(h=(0, 30), name="hsv_ancho")],
-        "metricas": [IoU()],
-    }
+def _segmentador_umbral_color(trial):
+    return UmbralColor(h_max=trial.suggest_int("color_h_max", 20, 50))
 
-EXPERIMENTOS = {"ejemplo": experimento_ejemplo, "color": experimento_color}
+METODOS = {
+    ...
+    "umbral_color": _segmentador_umbral_color,
+}
 ```
 
-Una errata en un parámetro (`UmbralHSV(hh=...)`) falla al construir el objeto, antes
+Todo método de `METODOS` comparte el espacio de preprocesado (`sugerir_preprocesado`)
+y de refinado (`sugerir_refinado`); el constructor solo añade los parámetros propios
+del segmentador. A partir de ahí, `python main.py optimizar --metodos umbral_color`
+le lanza su estudio y `comparar` lo incluye en las clasificaciones.
+
+Una errata en un parámetro (`UmbralColor(hh=...)`) falla al construir el objeto, antes
 de lanzar nada.
 
 ---
@@ -431,7 +435,7 @@ python scripts/explore_dataset.py
 
 # 5. Búsqueda de hiperparámetros con Optuna: un estudio por método (horas; reanudable).
 #    Mira solo val dentro de dev. Interrumpir y relanzar el mismo comando continúa.
-python main.py optimizar                        # 300 intentos por método, los 7 métodos
+python main.py optimizar                        # 300 intentos por método, los 8 métodos
 python main.py optimizar --metodos hsv kmeans --intentos 500
 
 # 6. Comparación final: los mejores intentos de cada método, con las 11 métricas.
@@ -443,7 +447,6 @@ python main.py test
 
 # Pruebas rápidas: --limit N usa N imágenes por partición, en estudios y carpetas aparte
 python main.py optimizar --limit 2 --intentos 5 && python main.py comparar --limit 2
-python main.py ejemplo --limit 2   # prueba de humo de la infraestructura
 
 # 8. Pruebas (incluye la verificación automática de este contrato)
 pytest
@@ -484,7 +487,7 @@ tabla_cv(pd.read_csv("results/runs/comparacion/metrics.csv"), metrica_principal=
 ## 9. Estado de implementación
 
 Los contratos y las implementaciones de preprocesado, segmentación, refinado y evaluación
-están disponibles. Los ficheros `EJEMPLO_*` sirven de plantilla.
+están disponibles.
 
 | Pieza | Contrato | Implementación |
 |---|---|---|
@@ -492,12 +495,12 @@ están disponibles. Los ficheros `EJEMPLO_*` sirven de plantilla.
 | `data` | ✅ | ✅ `DiskImageLoader`, `AppleDataset`, splits y folds (falta probar con las imágenes reales) |
 | `scripts/make_split.py` | ✅ | ✅ |
 | `preprocessing` | ✅ | ✅ `Chain` y los 7 preprocesadores |
-| `segmentation` | ✅ | ✅ 7 segmentadores, `RefinerChain` y 6 refinadores |
+| `segmentation` | ✅ | ✅ 8 segmentadores, `RefinerChain` y 6 refinadores |
 | `evaluation` | ✅ | ✅ 11 métricas + `Evaluator` |
 | `pipeline.py` | ✅ | ✅ `cross_validate` (producto o parejas) y `final_test` |
 | `optimizacion.py` | ✅ | ✅ estudios de Optuna reanudables, con poda |
 | `reporting.py` | ✅ | ✅ `tabla_cv` y 3 clasificaciones · ⬜ otras tablas y figuras |
-| `main.py` | ✅ | ✅ espacios de búsqueda de los 7 métodos y comandos `optimizar`, `comparar`, `test` |
+| `main.py` | ✅ | ✅ espacios de búsqueda de los 8 métodos y comandos `optimizar`, `comparar`, `test` |
 
 Todo el flujo está listo para ejecutarse. Quedan pendientes las figuras de
 `reporting.py` y adaptar el notebook de resultados a la comparación final.

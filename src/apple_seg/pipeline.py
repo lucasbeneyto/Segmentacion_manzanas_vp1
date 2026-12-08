@@ -1,4 +1,5 @@
-"""Pipeline: une los tres bloques en un experimento reproducible.
+"""
+Pipeline: une los tres bloques en un experimento reproducible.
 
 Dos funciones públicas, una por fase de la metodología:
 

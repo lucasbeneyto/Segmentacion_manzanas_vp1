@@ -1,4 +1,5 @@
-"""Punto de entrada del proyecto: búsqueda de la mejor configuración y medida final.
+"""
+Punto de entrada del proyecto: búsqueda de la mejor configuración y medida final.
 
 Flujo completo (desde la raíz del repositorio):
 
@@ -6,12 +7,8 @@ Flujo completo (desde la raíz del repositorio):
     python main.py comparar                 # los mejores de cada método, con las 11 métricas
     python main.py test                     # UNA vez: el ganador sobre las 20 imágenes de test
 
-    python main.py ejemplo --limit 2        # prueba de humo de la infraestructura
-
-Cada método de segmentación tiene su propio estudio de Optuna, que busca a la
-vez el preprocesado, los parámetros del método (umbrales incluidos) y el
-refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en
-dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
+Cada método de segmentación tiene su propio estudio de Optuna, que busca a la vez el preprocesado, los parámetros del método (umbrales incluidos) y el
+refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
 métricas y elige el ganador; `test` lo mide una única vez sobre test.
 
 Opciones útiles:
@@ -19,14 +16,11 @@ Opciones útiles:
     python main.py optimizar --limit 2 --intentos 5                # prueba rápida (estudios aparte)
     python main.py comparar --top 5                                # más candidatos por método
 
-Los estudios se guardan en results/optuna/estudios.db: si una ejecución se
-interrumpe, relanzar el mismo comando continúa donde se quedó.
+Los estudios se guardan en results/optuna/estudios.db: si una ejecución se interrumpe, relanzar el mismo comando continúa donde se quedó.
 
-`--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte.
-Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
+`--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte. Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
 
-Metodología: optimizar y comparar miran solo `val` dentro de dev. `test` se
-ejecuta una vez, al final, con la configuración ya cerrada.
+Metodología: optimizar y comparar miran solo `val` dentro de dev. `test` se ejecuta una vez, al final, con la configuración ya cerrada.
 """
 
 from __future__ import annotations
@@ -83,7 +77,6 @@ from apple_seg.preprocessing import (  # noqa: E402
     NormalizacionCromatica,
     RealceDoG,
 )
-from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
 from apple_seg.reporting import clasificaciones_cv  # noqa: E402
 from apple_seg.segmentation import RefinerChain  # noqa: E402
 from apple_seg.segmentation.refiners import (  # noqa: E402
@@ -92,23 +85,18 @@ from apple_seg.segmentation.refiners import (  # noqa: E402
     FiltroArea,
     FiltroForma,
 )
-from apple_seg.segmentation.refiners.EJEMPLO_refinador import EjemploRefinador  # noqa: E402
 from apple_seg.segmentation.segmenters import (  # noqa: E402
     CrecimientoRegiones,
     KMeansLab,
     MeanShiftLab,
     Otsu,
+    UmbralCromatico,
     UmbralFijo,
     UmbralHSV,
     WatershedHSV,
 )
-from apple_seg.segmentation.segmenters.EJEMPLO_segmentador import (  # noqa: E402
-    EjemploSegmentador,
-    EjemploSegmentadorConAjuste,
-)
 
-
-# -------------------------------------------------- configuración de evaluación
+# Configuración de la evaluación
 
 # Métricas principales: IoU medio entre folds y Object F1 global.
 METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
@@ -143,25 +131,22 @@ def metricas_por_defecto() -> list:
 BASELINE = "baseline"
 
 
-# ============================================================================
 # ESPACIOS DE BÚSQUEDA
-#
 # Cada intento de Optuna construye una configuración completa:
 #
 #     preprocesado  ->  segmentador (con sus umbrales)  ->  refinado
 #
-# Los rangos salen del notebook de exploración (notebooks/01_exploracion.ipynb):
-# cubren con holgura las zonas buenas que encontró y no parten de ningún valor
-# fijo. Se incluyen también opciones que la exploración vio peores (la
-# normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a
-# b*): Optuna aprende a evitarlas en pocos intentos y así no se da nada por
-# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración
-# vio inútiles y además son lentas.
+# Los rangos salen parte del notebook de exploración (notebooks/01_exploracion.ipynb) y parte se exploran aquí por primera vez: 
+# cubren zonas buenas que se han encontrado en la exploración.
+#  Se incluyen también opciones que la exploración vio peores (la normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a b*): 
+# Optuna aprende a evitarlas en pocos intentos y así no se da nada por
+# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración vio inútiles y además son lentas.
 #
-# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado
-# recibe sus propios umbrales: un preprocesado que cambie el color no queda
+# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado recibe sus propios umbrales: un preprocesado que cambie el color no queda
 # penalizado por umbrales calibrados para la imagen original.
-# ============================================================================
+#
+# Además de los métodos "de libro", se incluye `umbral_cromatico`: el canal cromático a medida que propuso la sección 5b del notebook (b* penalizado por
+# verdor, o amarillez dura en RGB). Su umbral no lo busca Optuna, lo aprende el segmentador en fit por IoU global, como en la exploración.
 
 
 def _decimal(trial, nombre: str, minimo: float, maximo: float, paso: float) -> float:
@@ -271,6 +256,15 @@ def _segmentador_otsu_lab(trial):
     )
 
 
+def _segmentador_umbral_cromatico(trial):
+    # Canal cromático a medida de la sección 5b: b* penalizado por verdor
+    # (con alpha) o amarillez dura en RGB. El umbral lo aprende el propio
+    # segmentador en fit; aquí solo se buscan el modo y, si procede, alpha.
+    modo = trial.suggest_categorical("crom_modo", ["amarillez_verde", "amarillez_rgb"])
+    alpha = _decimal(trial, "crom_alpha", 0.10, 0.30, 0.05) if modo == "amarillez_verde" else 0.0
+    return UmbralCromatico(modo=modo, alpha=alpha)
+
+
 def _segmentador_kmeans(trial):
     return KMeansLab(
         rangos=sugerir_rangos_hsv(trial),
@@ -312,6 +306,7 @@ METODOS = {
     "hsv": _segmentador_hsv,
     "umbral_lab": _segmentador_umbral_lab,
     "otsu_lab": _segmentador_otsu_lab,
+    "umbral_cromatico": _segmentador_umbral_cromatico,
     "kmeans": _segmentador_kmeans,
     "crecimiento": _segmentador_crecimiento,
     "watershed": _segmentador_watershed,
@@ -342,35 +337,7 @@ def nombre_comparacion(limit: int | None) -> str:
     return "comparacion" if limit is None else f"comparacion_limit_{limit}"
 
 
-# ----------------------------------------------------------------- ejemplo
-
-
-def experimento_ejemplo() -> dict:
-    """EJEMPLO / prueba de humo: 2 preprocesadores x 2 segmentadores x 2 métricas.
-
-    Usa solo las plantillas `EJEMPLO_*`. Ejercita a la vez un preprocesador en
-    cadena, un segmentador con `fit` y un refinador: si
-    `python main.py ejemplo --limit 2` falla, el problema está en la
-    infraestructura, no en un método.
-    """
-    return {
-        "preprocesadores": [
-            Chain([], name=BASELINE),
-            Chain(
-                [EjemploPreprocesador(delta=20), EjemploPreprocesador(delta=-10)],
-                name="ejemplo_dos_pasos",
-            ),
-        ],
-        "segmentadores": [
-            EjemploSegmentador(umbral=150, refiner=EjemploRefinador(ksize=5), name="umbral_fijo"),
-            EjemploSegmentadorConAjuste(percentil=10.0, name="umbral_ajustado"),
-        ],
-        "metricas": [IoU(), Precision()],
-    }
-
-
-# ------------------------------------------------------------- utilidades
-
+# UTILIDADES
 
 def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
     """Pares (fold, imagen) de validación que deben aparecer para cada combinación."""
@@ -398,13 +365,7 @@ def _imprimir_clasificaciones(orden: dict, etiqueta: str = "", n: int = 10) -> N
         print(clasificacion[COLUMNAS_CLASIFICACION].head(n).round(3).to_string())
 
 
-# ---------------------------------------------------------------- comandos
-
-
-def comando_ejemplo(limit: int | None) -> int:
-    """Validación cruzada del experimento de ejemplo (prueba de humo)."""
-    tabla = cross_validate("ejemplo", **experimento_ejemplo(), limit=limit)
-    return 1 if tabla.attrs.get("errores") else 0
+# COMANDOS
 
 
 def comando_optimizar(metodos, intentos, limit, almacen, timeout) -> int:
@@ -525,7 +486,7 @@ def comando_test(almacen, forzar: bool) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------- main
+# EJECUCIÓN PRINCIPAL: MAIN
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -549,7 +510,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--forzar", action="store_true", help="repetir el test aunque ya exista")
     p.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
 
-    p = sub.add_parser("ejemplo", help="prueba de humo con las plantillas EJEMPLO_*")
     p.add_argument("--limit", type=int)
 
     args = parser.parse_args(argv)
@@ -559,9 +519,7 @@ def main(argv: list[str] | None = None) -> int:
         return comando_optimizar(args.metodos, args.intentos, args.limit, args.almacen, args.timeout)
     if args.comando == "comparar":
         return comando_comparar(args.top, args.limit, args.almacen)
-    if args.comando == "test":
-        return comando_test(args.almacen, args.forzar)
-    return comando_ejemplo(args.limit)
+    return comando_test(args.almacen, args.forzar)
 
 
 if __name__ == "__main__":

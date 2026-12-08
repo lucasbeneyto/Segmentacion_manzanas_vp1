@@ -1,9 +1,6 @@
 """
 Realce de bordes con Diferencia de Gaussianas (DoG).
 
-ESTADO: PENDIENTE DE IMPLEMENTAR. Solo está la estructura; `apply` lanza
-NotImplementedError.
-
 salida = imagen + alpha * (G(sigma_fino) - G(sigma_grueso)). Acentúa los
 contornos, pero no deshace el desenfoque por movimiento y amplifica el ruido
 y las nervaduras de las hojas: tiende a aumentar las motas de la máscara.
@@ -25,8 +22,8 @@ class RealceDoG(Preprocessor):
         sigma_grueso: Sigma de la gaussiana ancha; mayor que sigma_fino.
         alpha: Ganancia del realce. Rango a barrer: 0.2 a 0.6.
 
-    Implementación prevista: dos cv2.GaussianBlur en float32, resta, suma ponderada con la imagen
-        y np.clip antes de volver a uint8.
+    Implementación: dos cv2.GaussianBlur en float32, resta, suma ponderada con
+        la imagen y np.clip antes de volver a uint8.
     """
 
     def __init__(self, sigma_fino: float = 1.0, sigma_grueso: float = 2.0, alpha: float = 0.25, **kwargs) -> None:
