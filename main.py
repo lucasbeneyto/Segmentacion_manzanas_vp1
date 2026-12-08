@@ -1,4 +1,5 @@
-"""Punto de entrada del proyecto: búsqueda de la mejor configuración y medida final.
+"""
+Punto de entrada del proyecto: búsqueda de la mejor configuración y medida final.
 
 Flujo completo (desde la raíz del repositorio):
 
@@ -6,12 +7,8 @@ Flujo completo (desde la raíz del repositorio):
     python main.py comparar                 # los mejores de cada método, con las 11 métricas
     python main.py test                     # UNA vez: el ganador sobre las 20 imágenes de test
 
-    python main.py ejemplo --limit 2        # prueba de humo de la infraestructura
-
-Cada método de segmentación tiene su propio estudio de Optuna, que busca a la
-vez el preprocesado, los parámetros del método (umbrales incluidos) y el
-refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en
-dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
+Cada método de segmentación tiene su propio estudio de Optuna, que busca a la vez el preprocesado, los parámetros del método (umbrales incluidos) y el
+refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
 métricas y elige el ganador; `test` lo mide una única vez sobre test.
 
 Opciones útiles:
@@ -19,14 +16,11 @@ Opciones útiles:
     python main.py optimizar --limit 2 --intentos 5                # prueba rápida (estudios aparte)
     python main.py comparar --top 5                                # más candidatos por método
 
-Los estudios se guardan en results/optuna/estudios.db: si una ejecución se
-interrumpe, relanzar el mismo comando continúa donde se quedó.
+Los estudios se guardan en results/optuna/estudios.db: si una ejecución se interrumpe, relanzar el mismo comando continúa donde se quedó.
 
-`--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte.
-Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
+`--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte. Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
 
-Metodología: optimizar y comparar miran solo `val` dentro de dev. `test` se
-ejecuta una vez, al final, con la configuración ya cerrada.
+Metodología: optimizar y comparar miran solo `val` dentro de dev. `test` se ejecuta una vez, al final, con la configuración ya cerrada.
 """
 
 from __future__ import annotations
@@ -83,7 +77,6 @@ from apple_seg.preprocessing import (  # noqa: E402
     NormalizacionCromatica,
     RealceDoG,
 )
-from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
 from apple_seg.reporting import clasificaciones_cv  # noqa: E402
 from apple_seg.segmentation import RefinerChain  # noqa: E402
 from apple_seg.segmentation.refiners import (  # noqa: E402
@@ -92,23 +85,18 @@ from apple_seg.segmentation.refiners import (  # noqa: E402
     FiltroArea,
     FiltroForma,
 )
-from apple_seg.segmentation.refiners.EJEMPLO_refinador import EjemploRefinador  # noqa: E402
 from apple_seg.segmentation.segmenters import (  # noqa: E402
     CrecimientoRegiones,
     KMeansLab,
     MeanShiftLab,
     Otsu,
+    UmbralCromatico,
     UmbralFijo,
     UmbralHSV,
     WatershedHSV,
 )
-from apple_seg.segmentation.segmenters.EJEMPLO_segmentador import (  # noqa: E402
-    EjemploSegmentador,
-    EjemploSegmentadorConAjuste,
-)
 
-
-# -------------------------------------------------- configuración de evaluación
+# Configuración de la evaluación
 
 # Métricas principales: IoU medio entre folds y Object F1 global.
 METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
@@ -116,9 +104,10 @@ METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
 # Opciones: "iou", "object_f1" o "media_armonica".
 CRITERIO_SELECCION = "media_armonica"
 
-# Intentos de Optuna por método. Con ~4-13 s por intento, 300 intentos de los 7
-# métodos son del orden de 2-4 horas (la poda recorta bastante).
-INTENTOS_POR_DEFECTO = 300
+# Intentos de Optuna por método. Subido a 600 porque los espacios de búsqueda se
+# ampliaron (más rangos y pasos más finos en preprocesado, HSV, refinado y
+# segmentadores), así que hace falta muestrear más para que sea fiable.
+INTENTOS_POR_DEFECTO = 600
 
 # Mejores intentos de cada método que pasan a la comparación final.
 TOP_POR_DEFECTO = 3
@@ -143,25 +132,22 @@ def metricas_por_defecto() -> list:
 BASELINE = "baseline"
 
 
-# ============================================================================
 # ESPACIOS DE BÚSQUEDA
-#
 # Cada intento de Optuna construye una configuración completa:
 #
 #     preprocesado  ->  segmentador (con sus umbrales)  ->  refinado
 #
-# Los rangos salen del notebook de exploración (notebooks/01_exploracion.ipynb):
-# cubren con holgura las zonas buenas que encontró y no parten de ningún valor
-# fijo. Se incluyen también opciones que la exploración vio peores (la
-# normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a
-# b*): Optuna aprende a evitarlas en pocos intentos y así no se da nada por
-# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración
-# vio inútiles y además son lentas.
+# Los rangos salen parte del notebook de exploración (notebooks/01_exploracion.ipynb) y parte se exploran aquí por primera vez: 
+# cubren zonas buenas que se han encontrado en la exploración.
+#  Se incluyen también opciones que la exploración vio peores (la normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a b*): 
+# Optuna aprende a evitarlas en pocos intentos y así no se da nada por
+# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración vio inútiles y además son lentas.
 #
-# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado
-# recibe sus propios umbrales: un preprocesado que cambie el color no queda
+# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado recibe sus propios umbrales: un preprocesado que cambie el color no queda
 # penalizado por umbrales calibrados para la imagen original.
-# ============================================================================
+#
+# Además de los métodos "de libro", se incluye `umbral_cromatico`: el canal cromático a medida que propuso la sección 5b del notebook (b* penalizado por
+# verdor, o amarillez dura en RGB). Su umbral no lo busca Optuna, lo aprende el segmentador en fit por IoU global, como en la exploración.
 
 
 def _decimal(trial, nombre: str, minimo: float, maximo: float, paso: float) -> float:
@@ -182,36 +168,37 @@ def sugerir_preprocesado(trial):
         return Chain([], name=BASELINE)
     if tipo == "gaussiano":
         return FiltroGaussiano(
-            ksize=trial.suggest_categorical("gauss_ksize", [3, 5, 7]),
-            sigma=_decimal(trial, "gauss_sigma", 0.5, 2.0, 0.1),
+            ksize=trial.suggest_categorical("gauss_ksize", [3, 5, 7, 9]),
+            sigma=_decimal(trial, "gauss_sigma", 0.3, 3.0, 0.1),
         )
     if tipo == "bilateral":
         return FiltroBilateral(
-            d=trial.suggest_categorical("bilateral_d", [5, 7, 9]),
-            sigma_color=trial.suggest_int("bilateral_sigma_color", 20, 100, step=10),
-            sigma_space=trial.suggest_int("bilateral_sigma_space", 20, 100, step=10),
+            d=trial.suggest_categorical("bilateral_d", [5, 7, 9, 11]),
+            sigma_color=trial.suggest_int("bilateral_sigma_color", 10, 150, step=10),
+            sigma_space=trial.suggest_int("bilateral_sigma_space", 10, 150, step=10),
         )
     if tipo == "clahe":
         return ClaheLuminancia(
-            clip_limit=_decimal(trial, "clahe_clip", 1.0, 4.0, 0.5),
-            tile_grid=trial.suggest_categorical("clahe_teselas", [4, 8, 16]),
+            clip_limit=_decimal(trial, "clahe_clip", 1.0, 6.0, 0.5),
+            tile_grid=trial.suggest_categorical("clahe_teselas", [4, 8, 16, 32]),
             espacio=trial.suggest_categorical("clahe_espacio", ["lab", "hsv"]),
         )
     if tipo == "apertura_luminancia":
         return AperturaLuminancia(
-            ksize=trial.suggest_categorical("apertura_lum_ksize", [3, 5, 7]),
+            ksize=trial.suggest_categorical("apertura_lum_ksize", [3, 5, 7, 9, 11]),
             espacio=trial.suggest_categorical("apertura_lum_espacio", ["hsv", "lab"]),
         )
     if tipo == "realce_dog":
-        fino = _decimal(trial, "dog_sigma_fino", 0.5, 1.5, 0.25)
+        fino = _decimal(trial, "dog_sigma_fino", 0.5, 2.0, 0.25)
         return RealceDoG(
             sigma_fino=fino,
-            sigma_grueso=round(fino * _decimal(trial, "dog_factor", 1.5, 3.0, 0.5), 4),
-            alpha=_decimal(trial, "dog_alpha", 0.1, 0.6, 0.05),
+            sigma_grueso=round(fino * _decimal(trial, "dog_factor", 1.5, 4.0, 0.25), 4),
+            alpha=_decimal(trial, "dog_alpha", 0.1, 1.0, 0.05),
         )
     if tipo == "normalizacion_cromatica":
         return NormalizacionCromatica()
-    p_min, p_max = trial.suggest_categorical("estiramiento_percentiles", ["1-99", "2-98", "5-95"]).split("-")
+    p_min, p_max = trial.suggest_categorical(
+        "estiramiento_percentiles", ["0.5-99.5", "1-99", "2-98", "3-97", "5-95"]).split("-")
     return EstiramientoPercentiles(
         p_min=float(p_min), p_max=float(p_max),
         canales=tuple(trial.suggest_categorical("estiramiento_canales", ["ab", "Lab"])),
@@ -220,10 +207,10 @@ def sugerir_preprocesado(trial):
 
 def sugerir_rangos_hsv(trial) -> list:
     """Caja HSV [0, h_max] x [s_min, 255] x [v_min, 255], con caja de rojo opcional."""
-    h_max = trial.suggest_int("hsv_h_max", 20, 50)
-    s_min = trial.suggest_int("hsv_s_min", 40, 200, step=8)
-    v_min = trial.suggest_int("hsv_v_min", 60, 230, step=10)
-    rojo = trial.suggest_categorical("hsv_rojo", [0, 165])  # 0 = sin segunda caja
+    h_max = trial.suggest_int("hsv_h_max", 10, 60)
+    s_min = trial.suggest_int("hsv_s_min", 20, 220, step=5)
+    v_min = trial.suggest_int("hsv_v_min", 40, 240, step=5)
+    rojo = trial.suggest_categorical("hsv_rojo", [0, 160, 165, 170])  # 0 = sin segunda caja
     rangos = [[[0, s_min, v_min], [h_max, 255, 255]]]
     if rojo:
         rangos.append([[rojo, s_min, v_min], [179, 255, 255]])
@@ -237,16 +224,16 @@ def sugerir_refinado(trial):
     cerrar (al revés, el cierre une motas en manchas que el filtro ya no quita).
     """
     pasos = []
-    apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7])
+    apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7, 9])
     if apertura:
         pasos.append(AperturaMascara(ksize=apertura))
-    area = trial.suggest_int("ref_area", 0, 300, step=25)
+    area = trial.suggest_int("ref_area", 0, 600, step=25)
     if area:
         pasos.append(FiltroArea(area_minima=area))
-    cierre = trial.suggest_categorical("ref_cierre", [0, 3, 5, 7, 9, 11])
+    cierre = trial.suggest_categorical("ref_cierre", [0, 3, 5, 7, 9, 11, 13, 15])
     if cierre:
         pasos.append(CierreMascara(ksize=cierre))
-    forma = trial.suggest_categorical("ref_forma", [0.0, 0.2, 0.35])
+    forma = trial.suggest_categorical("ref_forma", [0.0, 0.15, 0.25, 0.35, 0.5])
     if forma:
         pasos.append(FiltroForma(circularidad_minima=forma))
     return RefinerChain(pasos) if pasos else None
@@ -258,7 +245,7 @@ def _segmentador_hsv(trial):
 
 def _segmentador_umbral_lab(trial):
     return UmbralFijo(
-        umbral=trial.suggest_int("umbral", 90, 220),
+        umbral=trial.suggest_int("umbral", 70, 245),
         invertir=trial.suggest_categorical("invertir", [False, True]),
         canal=trial.suggest_categorical("canal", ["a", "b"]),
     )
@@ -271,11 +258,20 @@ def _segmentador_otsu_lab(trial):
     )
 
 
+def _segmentador_umbral_cromatico(trial):
+    # Canal cromático a medida de la sección 5b: b* penalizado por verdor
+    # (con alpha) o amarillez dura en RGB. El umbral lo aprende el propio
+    # segmentador en fit; aquí solo se buscan el modo y, si procede, alpha.
+    modo = trial.suggest_categorical("crom_modo", ["amarillez_verde", "amarillez_rgb"])
+    alpha = _decimal(trial, "crom_alpha", 0.0, 0.60, 0.05) if modo == "amarillez_verde" else 0.0
+    return UmbralCromatico(modo=modo, alpha=alpha)
+
+
 def _segmentador_kmeans(trial):
     return KMeansLab(
         rangos=sugerir_rangos_hsv(trial),
-        k=trial.suggest_int("kmeans_k", 3, 10),
-        apoyo_minimo=_decimal(trial, "kmeans_apoyo", 0.02, 0.5, 0.02),
+        k=trial.suggest_int("kmeans_k", 2, 14),
+        apoyo_minimo=_decimal(trial, "kmeans_apoyo", 0.01, 0.6, 0.01),
         max_muestras=10000,
         semilla=42,
     )
@@ -284,24 +280,24 @@ def _segmentador_kmeans(trial):
 def _segmentador_crecimiento(trial):
     return CrecimientoRegiones(
         rangos=sugerir_rangos_hsv(trial),
-        tolerancia=trial.suggest_int("crecimiento_tolerancia", 0, 10),
+        tolerancia=trial.suggest_int("crecimiento_tolerancia", 0, 25),
     )
 
 
 def _segmentador_watershed(trial):
     return WatershedHSV(
         rangos=sugerir_rangos_hsv(trial),
-        fraccion_distancia=_decimal(trial, "watershed_fraccion", 0.2, 0.9, 0.05),
+        fraccion_distancia=_decimal(trial, "watershed_fraccion", 0.1, 0.95, 0.05),
     )
 
 
 def _segmentador_mean_shift(trial):
     return MeanShiftLab(
         rangos=sugerir_rangos_hsv(trial),
-        radio_espacial=trial.suggest_int("mean_shift_radio_espacial", 3, 9, step=2),
-        radio_color=trial.suggest_int("mean_shift_radio_color", 5, 30, step=5),
-        tolerancia_union=trial.suggest_int("mean_shift_tolerancia_union", 2, 10, step=2),
-        apoyo_minimo=_decimal(trial, "mean_shift_apoyo", 0.05, 0.6, 0.05),
+        radio_espacial=trial.suggest_int("mean_shift_radio_espacial", 3, 13, step=2),
+        radio_color=trial.suggest_int("mean_shift_radio_color", 5, 50, step=5),
+        tolerancia_union=trial.suggest_int("mean_shift_tolerancia_union", 2, 16, step=2),
+        apoyo_minimo=_decimal(trial, "mean_shift_apoyo", 0.02, 0.7, 0.05),
     )
 
 
@@ -312,6 +308,7 @@ METODOS = {
     "hsv": _segmentador_hsv,
     "umbral_lab": _segmentador_umbral_lab,
     "otsu_lab": _segmentador_otsu_lab,
+    "umbral_cromatico": _segmentador_umbral_cromatico,
     "kmeans": _segmentador_kmeans,
     "crecimiento": _segmentador_crecimiento,
     "watershed": _segmentador_watershed,
@@ -342,35 +339,7 @@ def nombre_comparacion(limit: int | None) -> str:
     return "comparacion" if limit is None else f"comparacion_limit_{limit}"
 
 
-# ----------------------------------------------------------------- ejemplo
-
-
-def experimento_ejemplo() -> dict:
-    """EJEMPLO / prueba de humo: 2 preprocesadores x 2 segmentadores x 2 métricas.
-
-    Usa solo las plantillas `EJEMPLO_*`. Ejercita a la vez un preprocesador en
-    cadena, un segmentador con `fit` y un refinador: si
-    `python main.py ejemplo --limit 2` falla, el problema está en la
-    infraestructura, no en un método.
-    """
-    return {
-        "preprocesadores": [
-            Chain([], name=BASELINE),
-            Chain(
-                [EjemploPreprocesador(delta=20), EjemploPreprocesador(delta=-10)],
-                name="ejemplo_dos_pasos",
-            ),
-        ],
-        "segmentadores": [
-            EjemploSegmentador(umbral=150, refiner=EjemploRefinador(ksize=5), name="umbral_fijo"),
-            EjemploSegmentadorConAjuste(percentil=10.0, name="umbral_ajustado"),
-        ],
-        "metricas": [IoU(), Precision()],
-    }
-
-
-# ------------------------------------------------------------- utilidades
-
+# UTILIDADES
 
 def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
     """Pares (fold, imagen) de validación que deben aparecer para cada combinación."""
@@ -398,13 +367,7 @@ def _imprimir_clasificaciones(orden: dict, etiqueta: str = "", n: int = 10) -> N
         print(clasificacion[COLUMNAS_CLASIFICACION].head(n).round(3).to_string())
 
 
-# ---------------------------------------------------------------- comandos
-
-
-def comando_ejemplo(limit: int | None) -> int:
-    """Validación cruzada del experimento de ejemplo (prueba de humo)."""
-    tabla = cross_validate("ejemplo", **experimento_ejemplo(), limit=limit)
-    return 1 if tabla.attrs.get("errores") else 0
+# COMANDOS
 
 
 def comando_optimizar(metodos, intentos, limit, almacen, timeout) -> int:
@@ -525,7 +488,7 @@ def comando_test(almacen, forzar: bool) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------- main
+# EJECUCIÓN PRINCIPAL: MAIN
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -549,7 +512,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--forzar", action="store_true", help="repetir el test aunque ya exista")
     p.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
 
-    p = sub.add_parser("ejemplo", help="prueba de humo con las plantillas EJEMPLO_*")
     p.add_argument("--limit", type=int)
 
     args = parser.parse_args(argv)
@@ -559,9 +521,7 @@ def main(argv: list[str] | None = None) -> int:
         return comando_optimizar(args.metodos, args.intentos, args.limit, args.almacen, args.timeout)
     if args.comando == "comparar":
         return comando_comparar(args.top, args.limit, args.almacen)
-    if args.comando == "test":
-        return comando_test(args.almacen, args.forzar)
-    return comando_ejemplo(args.limit)
+    return comando_test(args.almacen, args.forzar)
 
 
 if __name__ == "__main__":

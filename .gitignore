@@ -27,3 +27,7 @@ results/optuna/
 
 # Metadatos de `pip install -e .`
 *.egg-info/
+
+# Memoria: solo se versiona el fuente LaTeX; auxiliares, PDF y figuras no
+memoria/*
+!memoria/memoria.tex

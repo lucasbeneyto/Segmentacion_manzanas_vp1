@@ -1,0 +1,157 @@
+%==============================================================================
+%  Memoria descriptiva — Segmentación de manzanas en árbol
+%  Visión por Computador I (2026/2027)
+%
+%  Estructura base: solo títulos y subtítulos. El contenido se rellena después.
+%  Compilar con: pdflatex memoria.tex  (dos pasadas para el índice y referencias)
+%==============================================================================
+\documentclass[11pt,a4paper]{article}
+
+%------------------------------- Codificación e idioma ------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern}
+
+%------------------------------- Formato y utilidades -------------------------
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+% Paquetes opcionales para cuando se añada contenido (requieren instalarlos):
+% \usepackage{siunitx}     % cifras y unidades
+% \usepackage{subcaption}  % subfiguras
+% \usepackage{float}       % posicionado [H]
+% \usepackage{enumitem}    % listas a medida
+
+\graphicspath{{figuras/}}
+
+%------------------------------- Datos del documento --------------------------
+\title{Segmentación de manzanas en árbol mediante visión por computador clásica}
+\author{Autor/es del equipo}
+\date{Diciembre de 2026}
+
+%==============================================================================
+\begin{document}
+
+%------------------------------- Portada --------------------------------------
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\scshape\large Visión por Computador I --- 2026/2027\par}
+    \vspace{1.5cm}
+    {\Huge\bfseries Segmentación de manzanas en árbol\par}
+    \vspace{0.5cm}
+    {\Large mediante visión por computador clásica\par}
+    \vspace{2cm}
+    {\large Autor/es del equipo\par}
+    \vfill
+    {\large Memoria descriptiva\par}
+    {\large Diciembre de 2026\par}
+\end{titlepage}
+
+%------------------------------- Índice ---------------------------------------
+\tableofcontents
+\clearpage
+
+%==============================================================================
+\section{Introducción}
+
+\subsection{Contexto y motivación}
+
+\subsection{Objetivos}
+
+\subsection{Alcance y restricciones}
+
+\subsection{Estructura del documento}
+
+%==============================================================================
+\section{Análisis del conjunto de datos}
+
+\subsection{Descripción del conjunto de imágenes}
+
+\subsection{Condiciones de captura y dificultades}
+
+\subsection{Análisis cromático: fruto frente a fondo (HSV y Lab)}
+
+\subsection{Implicaciones para el diseño}
+
+%==============================================================================
+\section{Metodología}
+
+\subsection{Arquitectura del sistema}
+
+\subsection{Preprocesado}
+
+\subsection{Segmentación}
+
+\subsection{Canal cromático a medida}
+
+\subsection{Refinado morfológico y filtrado por forma}
+
+%==============================================================================
+\section{Protocolo experimental}
+
+\subsection{Partición de datos y validación cruzada}
+
+\subsection{Búsqueda de hiperparámetros}
+
+\subsection{Métricas de evaluación}
+
+\subsection{Criterio de selección}
+
+%==============================================================================
+\section{Resultados}
+
+\subsection{Comparativa de métodos}
+
+\subsection{Ablación del preprocesado}
+
+\subsection{Aportación del refinado}
+
+\subsection{Resultados cualitativos}
+
+\subsection{Coste computacional}
+
+%==============================================================================
+\section{Discusión}
+
+\subsection{Análisis de casos de fallo}
+
+\subsection{Método ganador y condiciones de uso}
+
+\subsection{Limitaciones}
+
+%==============================================================================
+\section{Conclusiones y trabajo futuro}
+
+\subsection{Conclusiones}
+
+\subsection{Trabajo futuro}
+
+%==============================================================================
+\section{Declaración de uso de herramientas de inteligencia artificial}
+
+\subsection*{Herramientas utilizadas}
+
+\subsection*{Finalidad del uso}
+
+\subsection*{Indicaciones o instrucciones proporcionadas}
+
+\subsection*{Uso del contenido generado}
+
+\subsection*{Revisión y edición}
+
+\subsection*{Limitaciones y consideraciones éticas}
+
+%==============================================================================
+\section{Referencias}
+% \bibliographystyle{plain}
+% \bibliography{referencias}
+
+%==============================================================================
+\appendix
+\section{Material complementario}
+
+\end{document}
