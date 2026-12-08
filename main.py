@@ -104,9 +104,10 @@ METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
 # Opciones: "iou", "object_f1" o "media_armonica".
 CRITERIO_SELECCION = "media_armonica"
 
-# Intentos de Optuna por método. Con ~4-13 s por intento, 300 intentos de los 7
-# métodos son del orden de 2-4 horas (la poda recorta bastante).
-INTENTOS_POR_DEFECTO = 300
+# Intentos de Optuna por método. Subido a 600 porque los espacios de búsqueda se
+# ampliaron (más rangos y pasos más finos en preprocesado, HSV, refinado y
+# segmentadores), así que hace falta muestrear más para que sea fiable.
+INTENTOS_POR_DEFECTO = 600
 
 # Mejores intentos de cada método que pasan a la comparación final.
 TOP_POR_DEFECTO = 3
@@ -167,36 +168,37 @@ def sugerir_preprocesado(trial):
         return Chain([], name=BASELINE)
     if tipo == "gaussiano":
         return FiltroGaussiano(
-            ksize=trial.suggest_categorical("gauss_ksize", [3, 5, 7]),
-            sigma=_decimal(trial, "gauss_sigma", 0.5, 2.0, 0.1),
+            ksize=trial.suggest_categorical("gauss_ksize", [3, 5, 7, 9]),
+            sigma=_decimal(trial, "gauss_sigma", 0.3, 3.0, 0.1),
         )
     if tipo == "bilateral":
         return FiltroBilateral(
-            d=trial.suggest_categorical("bilateral_d", [5, 7, 9]),
-            sigma_color=trial.suggest_int("bilateral_sigma_color", 20, 100, step=10),
-            sigma_space=trial.suggest_int("bilateral_sigma_space", 20, 100, step=10),
+            d=trial.suggest_categorical("bilateral_d", [5, 7, 9, 11]),
+            sigma_color=trial.suggest_int("bilateral_sigma_color", 10, 150, step=10),
+            sigma_space=trial.suggest_int("bilateral_sigma_space", 10, 150, step=10),
         )
     if tipo == "clahe":
         return ClaheLuminancia(
-            clip_limit=_decimal(trial, "clahe_clip", 1.0, 4.0, 0.5),
-            tile_grid=trial.suggest_categorical("clahe_teselas", [4, 8, 16]),
+            clip_limit=_decimal(trial, "clahe_clip", 1.0, 6.0, 0.5),
+            tile_grid=trial.suggest_categorical("clahe_teselas", [4, 8, 16, 32]),
             espacio=trial.suggest_categorical("clahe_espacio", ["lab", "hsv"]),
         )
     if tipo == "apertura_luminancia":
         return AperturaLuminancia(
-            ksize=trial.suggest_categorical("apertura_lum_ksize", [3, 5, 7]),
+            ksize=trial.suggest_categorical("apertura_lum_ksize", [3, 5, 7, 9, 11]),
             espacio=trial.suggest_categorical("apertura_lum_espacio", ["hsv", "lab"]),
         )
     if tipo == "realce_dog":
-        fino = _decimal(trial, "dog_sigma_fino", 0.5, 1.5, 0.25)
+        fino = _decimal(trial, "dog_sigma_fino", 0.5, 2.0, 0.25)
         return RealceDoG(
             sigma_fino=fino,
-            sigma_grueso=round(fino * _decimal(trial, "dog_factor", 1.5, 3.0, 0.5), 4),
-            alpha=_decimal(trial, "dog_alpha", 0.1, 0.6, 0.05),
+            sigma_grueso=round(fino * _decimal(trial, "dog_factor", 1.5, 4.0, 0.25), 4),
+            alpha=_decimal(trial, "dog_alpha", 0.1, 1.0, 0.05),
         )
     if tipo == "normalizacion_cromatica":
         return NormalizacionCromatica()
-    p_min, p_max = trial.suggest_categorical("estiramiento_percentiles", ["1-99", "2-98", "5-95"]).split("-")
+    p_min, p_max = trial.suggest_categorical(
+        "estiramiento_percentiles", ["0.5-99.5", "1-99", "2-98", "3-97", "5-95"]).split("-")
     return EstiramientoPercentiles(
         p_min=float(p_min), p_max=float(p_max),
         canales=tuple(trial.suggest_categorical("estiramiento_canales", ["ab", "Lab"])),
@@ -205,10 +207,10 @@ def sugerir_preprocesado(trial):
 
 def sugerir_rangos_hsv(trial) -> list:
     """Caja HSV [0, h_max] x [s_min, 255] x [v_min, 255], con caja de rojo opcional."""
-    h_max = trial.suggest_int("hsv_h_max", 20, 50)
-    s_min = trial.suggest_int("hsv_s_min", 40, 200, step=8)
-    v_min = trial.suggest_int("hsv_v_min", 60, 230, step=10)
-    rojo = trial.suggest_categorical("hsv_rojo", [0, 165])  # 0 = sin segunda caja
+    h_max = trial.suggest_int("hsv_h_max", 10, 60)
+    s_min = trial.suggest_int("hsv_s_min", 20, 220, step=5)
+    v_min = trial.suggest_int("hsv_v_min", 40, 240, step=5)
+    rojo = trial.suggest_categorical("hsv_rojo", [0, 160, 165, 170])  # 0 = sin segunda caja
     rangos = [[[0, s_min, v_min], [h_max, 255, 255]]]
     if rojo:
         rangos.append([[rojo, s_min, v_min], [179, 255, 255]])
@@ -222,16 +224,16 @@ def sugerir_refinado(trial):
     cerrar (al revés, el cierre une motas en manchas que el filtro ya no quita).
     """
     pasos = []
-    apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7])
+    apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7, 9])
     if apertura:
         pasos.append(AperturaMascara(ksize=apertura))
-    area = trial.suggest_int("ref_area", 0, 300, step=25)
+    area = trial.suggest_int("ref_area", 0, 600, step=25)
     if area:
         pasos.append(FiltroArea(area_minima=area))
-    cierre = trial.suggest_categorical("ref_cierre", [0, 3, 5, 7, 9, 11])
+    cierre = trial.suggest_categorical("ref_cierre", [0, 3, 5, 7, 9, 11, 13, 15])
     if cierre:
         pasos.append(CierreMascara(ksize=cierre))
-    forma = trial.suggest_categorical("ref_forma", [0.0, 0.2, 0.35])
+    forma = trial.suggest_categorical("ref_forma", [0.0, 0.15, 0.25, 0.35, 0.5])
     if forma:
         pasos.append(FiltroForma(circularidad_minima=forma))
     return RefinerChain(pasos) if pasos else None
@@ -243,7 +245,7 @@ def _segmentador_hsv(trial):
 
 def _segmentador_umbral_lab(trial):
     return UmbralFijo(
-        umbral=trial.suggest_int("umbral", 90, 220),
+        umbral=trial.suggest_int("umbral", 70, 245),
         invertir=trial.suggest_categorical("invertir", [False, True]),
         canal=trial.suggest_categorical("canal", ["a", "b"]),
     )
@@ -261,15 +263,15 @@ def _segmentador_umbral_cromatico(trial):
     # (con alpha) o amarillez dura en RGB. El umbral lo aprende el propio
     # segmentador en fit; aquí solo se buscan el modo y, si procede, alpha.
     modo = trial.suggest_categorical("crom_modo", ["amarillez_verde", "amarillez_rgb"])
-    alpha = _decimal(trial, "crom_alpha", 0.10, 0.30, 0.05) if modo == "amarillez_verde" else 0.0
+    alpha = _decimal(trial, "crom_alpha", 0.0, 0.60, 0.05) if modo == "amarillez_verde" else 0.0
     return UmbralCromatico(modo=modo, alpha=alpha)
 
 
 def _segmentador_kmeans(trial):
     return KMeansLab(
         rangos=sugerir_rangos_hsv(trial),
-        k=trial.suggest_int("kmeans_k", 3, 10),
-        apoyo_minimo=_decimal(trial, "kmeans_apoyo", 0.02, 0.5, 0.02),
+        k=trial.suggest_int("kmeans_k", 2, 14),
+        apoyo_minimo=_decimal(trial, "kmeans_apoyo", 0.01, 0.6, 0.01),
         max_muestras=10000,
         semilla=42,
     )
@@ -278,24 +280,24 @@ def _segmentador_kmeans(trial):
 def _segmentador_crecimiento(trial):
     return CrecimientoRegiones(
         rangos=sugerir_rangos_hsv(trial),
-        tolerancia=trial.suggest_int("crecimiento_tolerancia", 0, 10),
+        tolerancia=trial.suggest_int("crecimiento_tolerancia", 0, 25),
     )
 
 
 def _segmentador_watershed(trial):
     return WatershedHSV(
         rangos=sugerir_rangos_hsv(trial),
-        fraccion_distancia=_decimal(trial, "watershed_fraccion", 0.2, 0.9, 0.05),
+        fraccion_distancia=_decimal(trial, "watershed_fraccion", 0.1, 0.95, 0.05),
     )
 
 
 def _segmentador_mean_shift(trial):
     return MeanShiftLab(
         rangos=sugerir_rangos_hsv(trial),
-        radio_espacial=trial.suggest_int("mean_shift_radio_espacial", 3, 9, step=2),
-        radio_color=trial.suggest_int("mean_shift_radio_color", 5, 30, step=5),
-        tolerancia_union=trial.suggest_int("mean_shift_tolerancia_union", 2, 10, step=2),
-        apoyo_minimo=_decimal(trial, "mean_shift_apoyo", 0.05, 0.6, 0.05),
+        radio_espacial=trial.suggest_int("mean_shift_radio_espacial", 3, 13, step=2),
+        radio_color=trial.suggest_int("mean_shift_radio_color", 5, 50, step=5),
+        tolerancia_union=trial.suggest_int("mean_shift_tolerancia_union", 2, 16, step=2),
+        apoyo_minimo=_decimal(trial, "mean_shift_apoyo", 0.02, 0.7, 0.05),
     )
 
 
