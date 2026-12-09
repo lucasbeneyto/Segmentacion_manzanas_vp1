@@ -197,13 +197,53 @@ tanto, conviene tener presentes desde aquí:
 
 \subsection{Arquitectura del sistema}
 
+El sistema recibe una imagen en color y produce una máscara binaria del mismo tamaño. Cada píxel de la máscara indica si pertenece a una manzana. La implementación está hecha en Python con OpenCV y NumPy. Las imágenes se representan en BGR con 8 bits por canal, y cada segmentador realiza internamente la conversión al espacio de color que necesita.
+
+El flujo se divide en preprocesado, segmentación y refinado. El preprocesador transforma la imagen, el segmentador estima la máscara inicial y el refinado opcional actúa sobre esa máscara. A continuación, el evaluador compara la predicción con la referencia. La separación de las etapas permite cambiar un componente manteniendo los demás y usar la imagen original como referencia. Las máscaras de referencia intervienen en la evaluación y en el ajuste de los métodos que lo requieren sobre las imágenes de desarrollo. Durante la predicción, el sistema recibe únicamente la imagen.
+
 \subsection{Preprocesado}
+
+El conjunto incluye imágenes con sombras, reflejos y follaje con textura. Se consideraron las siguientes transformaciones, además de la opción de conservar la imagen original.
+
+\begin{itemize}
+    \item \textbf{Filtros gaussiano y bilateral.} El gaussiano atenúa variaciones locales mediante una media ponderada por la distancia. El bilateral incorpora también la similitud de color para suavizar cambios pequeños mientras conserva mejor las transiciones entre fruto y fondo.
+    \item \textbf{CLAHE y apertura sobre la luminancia.} CLAHE mejora el contraste local mediante ecualización por teselas con un límite de contraste. La apertura atenúa máximos brillantes pequeños con una erosión seguida de una dilatación. Ambas operaciones actúan sobre $L^*$ en Lab o $V$ en HSV, según la configuración.
+    \item \textbf{Realce por diferencia de gaussianas.} Se resta el resultado de dos suavizados gaussianos de distinta escala y se suma esa diferencia ponderada a la imagen. Se busca destacar contornos, aunque también puede realzarse la textura de las hojas.
+    \item \textbf{Normalización cromática y estiramiento por percentiles.} La normalización divide cada canal por la suma de los tres para reducir el efecto de cambios de intensidad. El estiramiento reescala los valores comprendidos entre dos percentiles de los canales de Lab seleccionados. Ambos pueden modificar la distribución cromática que recibe el segmentador.
+\end{itemize}
+
+El preprocesador devuelve una imagen en BGR de las mismas dimensiones. Los umbrales de segmentación se ajustan junto con el preprocesado, ya que el filtro puede modificar los valores de los canales utilizados para decidir qué píxeles son fruto.
 
 \subsection{Segmentación}
 
+Los métodos directos clasifican cada píxel a partir de sus valores de color. En Lab, el \textbf{umbral fijo} aplica el mismo corte a todas las imágenes de una configuración. \textbf{Otsu} calcula un corte para cada imagen maximizando la varianza entre las dos clases del histograma. Ambos métodos pueden operar en $a^*$, que describe el eje verde--rojo, o en $b^*$, que describe el eje azul--amarillo. La polaridad determina qué lado del corte se considera fruto. El \textbf{umbral en HSV} selecciona los píxeles cuyo tono, saturación y valor están dentro de los rangos configurados. Se puede añadir un segundo intervalo de tono para cubrir el rojo a ambos lados del extremo de la escala.
+
+Los métodos siguientes reutilizan la máscara HSV como indicio de dónde puede haber fruto y aplican un criterio distinto para determinar la región final.
+
+\begin{itemize}
+    \item \textbf{$K$-means en Lab.} Estima $K$ centroides de color por imagen a partir de una muestra reproducible de hasta $10\,000$ píxeles. Después asigna cada píxel al centroide más próximo. Se conserva un grupo completo cuando la fracción de sus píxeles marcados por HSV alcanza el apoyo mínimo.
+    \item \textbf{Crecimiento de regiones.} Los píxeles seleccionados por HSV son las semillas. La región crece hacia sus cuatro vecinos cuando la distancia euclídea entre sus colores en Lab no supera la tolerancia. La similitud se comprueba entre vecinos, de modo que una sucesión de pequeños cambios puede llevar el crecimiento hasta el fondo.
+    \item \textbf{Watershed con marcadores.} Se calcula la distancia al fondo dentro de la máscara HSV. Los píxeles que alcanzan una fracción de la distancia máxima de su componente forman los núcleos que sirven como marcadores. Watershed usa esos marcadores y la imagen en color para delimitar regiones. La máscara conserva los píxeles candidatos asignados a un núcleo de fruto. Las etiquetas permiten inspeccionar si se han separado frutos en contacto.
+    \item \textbf{Mean Shift en Lab.} Se usa la variante piramidal de OpenCV para estimar un color modal por píxel mediante ventanas espaciales y cromáticas. Se aproximan las regiones conectando píxeles vecinos con colores modales suficientemente próximos. Finalmente se conserva cada región cuya proporción de píxeles marcados por HSV alcanza el apoyo mínimo configurado.
+\end{itemize}
+
 \subsection{Canal cromático a medida}
 
+Para distinguir frutos amarillo-anaranjados del follaje se construyeron dos señales escalares. La primera combina el canal azul--amarillo de Lab con una penalización por exceso de verde. La segunda mide cuánto superan simultáneamente el rojo y el verde al azul.
+\[
+    s_1 = b^*_{8} - \alpha \max(2G-R-B,\,0),
+    \qquad
+    s_2 = \min(R,G)-B.
+\]
+Aquí $b^*_{8}$ es el canal $b^*$ codificado por OpenCV en 8 bits y $\alpha$ controla el peso de la penalización. En ambos casos se considera fruto un píxel cuya señal alcanza el umbral aprendido.
+
+Para cada señal, el umbral se ajusta acumulando histogramas de fruto y fondo en las imágenes de ajuste del pliegue. Se elige el corte que maximiza el IoU global de píxeles en esas imágenes. El corte obtenido se aplica a las imágenes de validación del pliegue.
+
 \subsection{Refinado morfológico y filtrado por forma}
+
+La cadena de refinado de la búsqueda principal permite activar, en este orden, apertura, filtrado por área, cierre y filtrado por forma. La apertura elimina detalles estrechos y el filtro de área descarta componentes conexos demasiado pequeños. Se aplican antes del cierre para reducir el riesgo de unir motas de fondo. El cierre puede cubrir huecos pequeños y unir fragmentos cercanos. Por último, el filtro de forma conserva componentes que cumplen los límites de relación de aspecto y circularidad, calculada como $4\pi A/P^2$, donde $A$ es el área en píxeles y $P$ el perímetro.
+
+También se implementaron dos refinadores exploratorios. La transformada circular de Hough completa discos con suficiente respaldo en la máscara inicial. La separación por Watershed sobre la transformada de distancia intenta dividir componentes ya formados. Estos refinadores se estudiaron por separado y quedaron fuera de la búsqueda principal.
 
 %==============================================================================
 \section{Protocolo experimental}
