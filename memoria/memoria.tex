@@ -1100,6 +1100,29 @@ Las ablaciones retiran un bloque de una configuración ya ajustada y mantienen l
 
 \subsection{Conclusiones}
 
+El proyecto permitió construir y comparar ocho métodos clásicos para segmentar
+manzanas en imágenes de árboles. La separación del sistema en preprocesado,
+segmentación y refinado facilitó estudiar la aportación de cada etapa con las
+mismas imágenes y métricas. El análisis del color mostró que el canal $b^*$ de
+Lab ofrecía una separación útil entre fruto y fondo, lo que motivó el diseño
+de una señal cromática que penaliza el exceso de verde.
+
+La configuración elegida combina filtrado bilateral, umbralización del canal
+cromático a medida y refinado de la máscara. En validación cruzada alcanzó un
+IoU medio de 0,445 y un F1 global de objetos de 0,644, con una media armónica
+de 0,526. El refinado fue decisivo para esa configuración. Al incorporar la
+cadena completa, la media armónica pasó de 0,399 a 0,526 y se redujeron las
+falsas alarmas por región, a costa de perder parte del fruto. HSV obtuvo el
+mayor F1 de objetos y requirió menos tiempo por imagen, por lo que también
+resulta útil cuando interesa localizar regiones con un coste menor.
+
+Los casos de fallo muestran que las detecciones siguen siendo sensibles al
+follaje, a la oclusión y al tamaño aparente del fruto. Una posible continuación
+sería incorporar información espacial para distinguir el árbol de interés del
+fondo y evaluar los errores por tamaño y grado de oclusión. Las anotaciones por
+instancia permitirían además medir con mayor precisión la separación y el
+recuento de manzanas en contacto.
+
 %==============================================================================
 \section{Declaración de uso de herramientas de inteligencia artificial}
 
