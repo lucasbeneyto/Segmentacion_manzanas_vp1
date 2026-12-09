@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Método & IoU (CV) & F1 obj. global & $H$ & IoU DE \\
+\midrule
+Canal cromático & 0.445 & 0.644 & 0.526 & 0.029 \\
+Crecimiento & 0.424 & 0.629 & 0.506 & 0.025 \\
+HSV & 0.408 & 0.661 & 0.505 & 0.038 \\
+Watershed & 0.423 & 0.615 & 0.501 & 0.026 \\
+Mean Shift & 0.404 & 0.643 & 0.496 & 0.050 \\
+K-means & 0.341 & 0.651 & 0.448 & 0.049 \\
+Umbral Lab & 0.312 & 0.577 & 0.405 & 0.091 \\
+Otsu Lab & 0.119 & 0.235 & 0.158 & 0.039 \\
+\bottomrule
+\end{tabular}
+\caption{Mejor configuración de cada método según la media armónica en validación cruzada. DE: desviación típica entre folds.}
+\label{tab:comparacion_cv}
+\end{table}
