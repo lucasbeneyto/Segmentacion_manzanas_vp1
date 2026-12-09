@@ -60,18 +60,16 @@ Proyecto_VP_segmentacion/
 ├── notebooks/                   exploración y depuración puntual
 ├── results/runs/<nombre>/       métricas, parámetros y figuras de cada ejecución
 ├── scripts/
-│   ├── make_split.py            genera configs/split.json y folds.json (una sola vez)
-│   └── explore_dataset.py       estadísticas e histogramas de color del dataset
-├── src/apple_seg/
-│   ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
-│   ├── data/           ImageLoader, AppleDataset, splits
-│   ├── preprocessing/  BLOQUE 1  (base.py + un fichero por preprocesador)
-│   ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
-│   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
-│   ├── pipeline.py     cross_validate(), final_test()
-│   ├── optimizacion.py búsqueda de hiperparámetros con Optuna
-│   └── reporting.py    tablas y figuras de la memoria
-└── tests/              test_contracts.py verifica automáticamente este README
+│   └── make_split.py            genera configs/split.json y folds.json (una sola vez)
+└── src/apple_seg/
+    ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
+    ├── data/           ImageLoader, AppleDataset, splits
+    ├── preprocessing/  BLOQUE 1  (base.py + un fichero por preprocesador)
+    ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
+    ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
+    ├── pipeline.py     cross_validate(), final_test()
+    ├── optimizacion.py búsqueda de hiperparámetros con Optuna
+    └── reporting.py    tablas de la memoria
 ```
 
 ---
@@ -423,33 +421,26 @@ Convención de color del mapa de errores, igual en todas las figuras:
 # 1. Entorno
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-pip install pytest
 
 # 2. Datos: copiar imágenes y máscaras en data/raw/ (ver data/README.md)
 
 # 3. Partición dev/test y folds (una sola vez, se versionan los JSON resultantes)
 python scripts/make_split.py
 
-# 4. Exploración del dataset (histogramas de color → rangos iniciales de umbrales)
-python scripts/explore_dataset.py
-
-# 5. Búsqueda de hiperparámetros con Optuna: un estudio por método (horas; reanudable).
+# 4. Búsqueda de hiperparámetros con Optuna: un estudio por método (horas; reanudable).
 #    Mira solo val dentro de dev. Interrumpir y relanzar el mismo comando continúa.
 python main.py optimizar                        # 300 intentos por método, los 8 métodos
 python main.py optimizar --metodos hsv kmeans --intentos 500
 
-# 6. Comparación final: los mejores intentos de cada método, con las 11 métricas.
+# 5. Comparación final: los mejores intentos de cada método, con las 11 métricas.
 #    Imprime las tres clasificaciones y guarda el ganador en results/runs/comparacion/.
 python main.py comparar
 
-# 7. Medida final, UNA vez, con el ganador (se niega a repetirse sin --forzar)
+# 6. Medida final, UNA vez, con el ganador (se niega a repetirse sin --forzar)
 python main.py test
 
 # Pruebas rápidas: --limit N usa N imágenes por partición, en estudios y carpetas aparte
 python main.py optimizar --limit 2 --intentos 5 && python main.py comparar --limit 2
-
-# 8. Pruebas (incluye la verificación automática de este contrato)
-pytest
 ```
 
 Desde un notebook: `from main import main; main(["comparar", "--limit", "2"])`.
@@ -478,9 +469,6 @@ tabla_cv(pd.read_csv("results/runs/comparacion/metrics.csv"), metrica_principal=
    con su `params.json`. Nada de números copiados de una ejecución a mano en un notebook.
 5. Los notebooks son para explorar y depurar; el código que acaba funcionando **se mueve
    a `src/`**.
-6. Antes de cada commit: `pytest` en verde. `test_contracts.py` recorre todas las
-   subclases de cada clase padre y comprueba automáticamente las reglas de las
-   secciones 4.2–4.4.
 
 ---
 

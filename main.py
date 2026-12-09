@@ -66,6 +66,7 @@ from apple_seg.pipeline import (  # noqa: E402
     SPLIT_PATH,
     cross_validate,
     final_test,
+    final_test_externo,
 )
 from apple_seg.preprocessing import (  # noqa: E402
     AperturaLuminancia,
@@ -488,6 +489,49 @@ def comando_test(almacen, forzar: bool) -> int:
     return 0
 
 
+# Conjunto de test EXTERNO (añadido al final del proyecto). El análisis y la
+# discusión se hacen sobre la partición 80/20 interna; esto solo alimenta el
+# apéndice de la memoria.
+TEST_EXTERNO_IMAGENES = Path("data/manzanas_test_set/imagenes")
+TEST_EXTERNO_MASCARAS = Path("data/manzanas_test_set/mascaras")
+
+
+def comando_test_externo(almacen, forzar: bool) -> int:
+    """Evalúa el ganador de `comparar` sobre el conjunto de test externo."""
+    ruta = RESULTS_DIR / nombre_comparacion(None) / "ganador.json"
+    if not ruta.is_file():
+        print("No hay ganador: lanza antes python main.py optimizar y python main.py comparar.")
+        return 1
+    if not TEST_EXTERNO_IMAGENES.is_dir() or not TEST_EXTERNO_MASCARAS.is_dir():
+        print(f"No se encuentra el conjunto externo en {TEST_EXTERNO_IMAGENES} y {TEST_EXTERNO_MASCARAS}.")
+        return 1
+    destino = RESULTS_DIR / "test_externo"
+    if (destino / "metrics.csv").is_file() and not forzar:
+        print(f"El test externo ya se ejecutó ({destino}). Para repetirlo: "
+              "python main.py test-externo --forzar")
+        return 1
+
+    ganador = json.loads(ruta.read_text(encoding="utf-8"))
+    estudio = abrir_estudio(nombre_estudio(ganador["metodo"], None), almacen)
+    intento = next(t for t in estudio.trials if t.number == ganador["intento"])
+    preprocesado, segmentador = reconstruir(constructor(ganador["metodo"]), intento)
+    print(f"Ganador: {preprocesado.id} + {segmentador.id} (elegido por {ganador['criterio']})")
+
+    tabla = final_test_externo(
+        "test_externo", preprocesado, segmentador, metricas_por_defecto(),
+        TEST_EXTERNO_IMAGENES, TEST_EXTERNO_MASCARAS,
+    )
+    iou = tabla.loc[tabla["metric"] == "iou", "value"].tolist()
+    objetos = tabla[tabla["metric"] == "object_f1"]
+    cifras = cifras_criterio([iou], int(objetos["object_tp"].sum()), int(objetos["object_fp"].sum()),
+                             int(objetos["object_fn"].sum()))
+    print("\nResultado en test externo:")
+    for clave, valor in cifras.items():
+        print(f"  {clave:15s} {valor:.3f}")
+    print(f"  (en validación cruzada: {ganador['cifras_cv']})")
+    return 0
+
+
 # EJECUCIÓN PRINCIPAL: MAIN
 
 
@@ -514,6 +558,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p.add_argument("--limit", type=int)
 
+    pe = sub.add_parser("test-externo", help="evalúa el ganador sobre el conjunto de test externo")
+    pe.add_argument("--forzar", action="store_true", help="repetir el test externo aunque ya exista")
+    pe.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
+
     args = parser.parse_args(argv)
     if getattr(args, "limit", None) is not None and args.limit <= 0:
         parser.error("--limit debe ser mayor que cero.")
@@ -521,6 +569,8 @@ def main(argv: list[str] | None = None) -> int:
         return comando_optimizar(args.metodos, args.intentos, args.limit, args.almacen, args.timeout)
     if args.comando == "comparar":
         return comando_comparar(args.top, args.limit, args.almacen)
+    if args.comando == "test-externo":
+        return comando_test_externo(args.almacen, args.forzar)
     return comando_test(args.almacen, args.forzar)
 
 

@@ -226,17 +226,66 @@ def final_test(
     return tabla
 
 
+def final_test_externo(
+    nombre: str,
+    preprocesador: Preprocessor,
+    segmentador: Segmenter,
+    metricas: Sequence[Metric],
+    images_dir: str | Path,
+    masks_dir: str | Path,
+) -> pd.DataFrame:
+    """Medida de la combinación elegida sobre un conjunto de test EXTERNO.
+
+    Reajusta la configuración sobre el `dev` original (igual que `final_test`,
+    para que los umbrales se aprendan exactamente como en el resto del proyecto)
+    y evalúa una única vez sobre TODAS las imágenes del conjunto externo que se
+    indique. Las filas salen con `fold = None` y `split = "test"`.
+
+    El análisis y la discusión del proyecto se hacen sobre la partición 80/20
+    interna; esta función solo produce la evaluación adicional que se reporta en
+    el apéndice de la memoria.
+    """
+    _comprobar_componentes([preprocesador], [segmentador], metricas)
+    split = load_split(SPLIT_PATH)
+    externas = cargar_muestras(images_dir=images_dir, masks_dir=masks_dir)
+    print(f"[{nombre}] reajustando sobre {len(split[CLAVE_DEV])} imágenes de dev y evaluando "
+          f"sobre {len(externas)} imágenes de test externo...")
+    dev = cargar_muestras(split[CLAVE_DEV])
+
+    inicio = time.perf_counter()
+    ajustado = _ajustar(segmentador, preprocesador, dev)
+    filas: list[dict] = []
+    for muestra in externas:
+        prediccion = run_single(muestra, preprocesador, ajustado, fold=None)
+        filas += _evaluar(prediccion, muestra, metricas, split="test")
+    tabla = _a_tabla(filas)
+    carpeta = _guardar_resultados(
+        nombre, tabla, [preprocesador], [segmentador], metricas, fase="test_externo", limit=None,
+        test_externo={"imagenes": str(images_dir), "mascaras": str(masks_dir)},
+    )
+    print(f"[{nombre}] {len(externas)} imágenes de test externo en "
+          f"{time.perf_counter() - inicio:.1f} s · {len(tabla)} filas en {carpeta / 'metrics.csv'}")
+    return tabla
+
+
 # ------------------------------------------------------- piezas reutilizables
 # Públicas porque son útiles para depurar un caso concreto desde un notebook.
 
 
-def cargar_muestras(sample_ids: Sequence[str] | None = None, limit: int | None = None) -> list[Sample]:
+def cargar_muestras(
+    sample_ids: Sequence[str] | None = None,
+    limit: int | None = None,
+    images_dir: str | Path = IMAGES_DIR,
+    masks_dir: str | Path = MASKS_DIR,
+) -> list[Sample]:
     """Carga a memoria las muestras indicadas (todas si `sample_ids` es None).
 
-    Construye un `DiskImageLoader` con IMAGES_DIR, MASKS_DIR e IMAGE_GLOB, y
-    materializa la vista con `list(...)`.
+    Construye un `DiskImageLoader` con `images_dir`, `masks_dir` e IMAGE_GLOB, y
+    materializa la vista con `list(...)`. Por defecto usa el dataset interno
+    (IMAGES_DIR/MASKS_DIR); se puede apuntar a otro conjunto (p. ej. un test
+    externo) pasando otras carpetas.
     """
-    dataset = AppleDataset(DiskImageLoader(IMAGES_DIR, MASKS_DIR, image_glob=IMAGE_GLOB))
+    dataset = AppleDataset(DiskImageLoader(images_dir, masks_dir, image_glob=IMAGE_GLOB))
     if sample_ids is not None:
         dataset = dataset.subset_by_ids(sample_ids)
     if limit is not None:

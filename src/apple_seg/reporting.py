@@ -1,29 +1,21 @@
-"""Tablas y figuras para la memoria y la defensa.
+"""Tablas para la memoria y la defensa.
 
 Consume únicamente la tabla larga que produce `pipeline` y no vuelve a calcular
-métricas: cualquier tabla o figura se regenera desde el metrics.csv de un run.
+métricas: cualquier tabla se regenera desde el metrics.csv de un run.
 
 Contiene solo lo que va a la memoria:
-    tabla_cv           media ± desviación ENTRE FOLDS por combinación. Es la
-                       tabla con la que se ELIGE configuración.
-    tabla_test         la medida final sobre test.
-    exportar_tabla     a CSV y Markdown, para pegar en el documento.
-    boxplot            distribución por imagen de una métrica: ¿es bueno de
-                       media o solo en casos fáciles?
-    panel_cualitativo  una imagen con su predicción y el mapa de errores.
-
-Convención de color del mapa de errores (igual en todas las figuras):
-    verde = TP (acierto), rojo = FP (falsa alarma), azul = FN (fruto perdido).
+    tabla_cv                media ± desviación ENTRE FOLDS por combinación. Es
+                            la tabla con la que se ELIGE configuración.
+    ordenar_media_armonica  ordena una tabla por la media armónica de IoU y F1.
+    clasificaciones_cv      clasificaciones por IoU, F1 global y media armónica.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Sequence
 
 import pandas as pd
 
-from apple_seg.core.types import Image, Mask, Prediction, Sample
 from apple_seg.evaluation.base import Metric
 from apple_seg.evaluation.evaluator import METRICAS_OBJETOS, Evaluator
 from apple_seg.evaluation.object_metrics import ObjectF1, ObjectPrecision, ObjectRecall
@@ -174,45 +166,3 @@ def clasificaciones_cv(
         ),
         "media_armonica": ordenar_media_armonica(resumen),
     }
-
-
-def tabla_test(tabla: pd.DataFrame, decimales: int = 3) -> pd.DataFrame:
-    """Combinación x métrica con media ± desviación sobre las imágenes de test."""
-    raise NotImplementedError
-
-
-def exportar_tabla(
-    df: pd.DataFrame, ruta: str | Path, formatos: Sequence[str] = ("csv", "md")
-) -> list[Path]:
-    """Exporta una tabla a los formatos indicados. `ruta` va sin extensión."""
-    raise NotImplementedError
-
-
-# ------------------------------------------------------------------ figuras
-
-
-def boxplot(tabla: pd.DataFrame, metrica: str, ruta: str | Path) -> Path:
-    """Diagrama de caja de una métrica por combinación (una caja por combinación)."""
-    raise NotImplementedError
-
-
-def superponer_mascara(imagen: Image, mascara: Mask, alpha: float = 0.45) -> Image:
-    """Imagen BGR con la máscara superpuesta en semitransparencia."""
-    raise NotImplementedError
-
-
-def mapa_errores(pred: Mask, gt: Mask) -> Image:
-    """Imagen BGR con TP en verde, FP en rojo y FN en azul."""
-    raise NotImplementedError
-
-
-def panel_cualitativo(
-    muestra: Sample, predicciones: Sequence[Prediction], ruta: str | Path
-) -> Path:
-    """Panel de una imagen: una fila por combinación con
-    [original | máscara predicha | superposición | mapa de errores].
-
-    Es la figura que mejor explica por qué un método falla, y la más útil en
-    la defensa.
-    """
-    raise NotImplementedError
