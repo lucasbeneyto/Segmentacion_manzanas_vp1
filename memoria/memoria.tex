@@ -69,9 +69,108 @@
 
 \subsection{Contexto y motivación}
 
+Uno de los problemas que plantea la automatización de la recolección
+de fruta es determinar dónde se encuentran los frutos antes de proceder
+a su recogida. Mientras que una persona puede distinguir una manzana
+entre las ramas de un árbol, incluso cuando esta se encuentra
+parcialmente oculta, un sistema automatizado necesita obtener esta
+información a partir de los datos proporcionados por sus sensores.
+En este contexto, la visión por computador permite utilizar imágenes
+del entorno para identificar los frutos y obtener información sobre
+su posición, tamaño y superficie visible.
+
+El problema de trabajar en un entorno agrícola es que las condiciones
+de captura no son constantes. La iluminación puede variar entre
+distintas imágenes e incluso dentro de una misma imagen, dependiendo
+de la incidencia de la luz sobre el árbol y de las sombras proyectadas
+por el follaje. A esto se añade la presencia de ramas, hojas y otros
+elementos del fondo que pueden compartir características cromáticas
+con las manzanas. Tampoco todos los frutos presentan el mismo tamaño,
+forma o grado de visibilidad, por lo que establecer unas condiciones
+de detección válidas para todas las imágenes no resulta inmediato.
+
+En una aplicación orientada a la recolección, interesa tanto localizar
+el \textbf{mayor número posible} de frutos como \textbf{delimitar 
+correctamente su superficie}. Un método que segmenta con precisión 
+las manzanas de mayor
+tamaño, pero no detecta las más pequeñas, puede presentar buenos
+resultados en términos de superficie segmentada y, sin embargo, ser
+poco adecuado para esta aplicación. Del mismo modo, detectar un gran
+número de frutos no garantiza que las regiones obtenidas se
+correspondan correctamente con su forma real. Esta distinción entre
+detección y segmentación condiciona tanto el diseño del sistema como
+la forma en que se evalúan posteriormente sus resultados.
+
+
 \subsection{Objetivos}
 
+El objetivo principal del trabajo es desarrollar un sistema de visión
+por computador capaz de segmentar las manzanas presentes en imágenes
+de árboles frutales, diferenciando los píxeles correspondientes al
+fruto de aquellos que pertenecen al fondo. Para ello, se parte de un
+conjunto de imágenes con sus respectivas máscaras de referencia,
+que permiten estudiar las características del problema y evaluar
+cuantitativamente las soluciones propuestas.
+
+El desarrollo comienza con un análisis del conjunto de datos para
+determinar qué propiedades permiten distinguir las manzanas del resto
+de elementos de la imagen. Se estudian principalmente sus
+características cromáticas y geométricas, ya que ambas proporcionan
+información útil para la segmentación. A partir de este análisis,
+se implementan diferentes métodos y se estudia la posibilidad de
+mejorar sus resultados mediante técnicas de preprocesado y refinado
+de máscaras. El propósito no es únicamente comparar algoritmos de
+segmentación de forma aislada, sino determinar cómo se comportan
+al combinarse con el resto de técnicas.
+
+Otro de los objetivos es establecer un procedimiento de evaluación
+que permita comparar las distintas configuraciones bajo las mismas
+condiciones. Para ello, se consideran tanto las métricas que miden
+la coincidencia entre las máscaras obtenidas y las de referencia
+como aquellas que evalúan la detección de regiones individuales.
+La selección de la configuración final se realiza a partir de
+estos resultados, estudiando también su coste computacional y su
+comportamiento sobre imágenes que no han intervenido en el proceso
+de ajuste de hiperparámetros.
+
+
 \subsection{Alcance y restricciones}
+
+El trabajo se desarrolla mediante técnicas clásicas de visión por
+computador, sin recurrir a redes neuronales ni a métodos de aprendizaje
+profundo. Además de constituir una restricción de la práctica, este
+planteamiento permite estudiar el problema con un volumen de datos
+reducido y analizar de forma directa la influencia de cada una de
+las operaciones aplicadas sobre la imagen. Los métodos tradicionales
+ofrecen la posibilidad de construir soluciones cuyo comportamiento
+puede interpretarse a partir de propiedades como el color, la
+intensidad o la geometría de las regiones, sin necesidad de entrenar
+modelos con un gran número de parámetros. También interesa estudiar
+su coste computacional, dado que una posible aplicación en un sistema
+de recolección requiere procesar las imágenes en un tiempo razonable.
+
+En cuanto a los recursos disponibles, se dispone de un conjunto de
+100 imágenes y sus correspondientes máscaras binarias. El número
+de muestras limita la cantidad de situaciones que pueden contemplarse
+durante la experimentación y obliga a establecer una separación
+entre las imágenes utilizadas para ajustar los métodos y aquellas
+reservadas para su evaluación final. Por otro lado, las máscaras
+identifican los píxeles pertenecientes a las manzanas, pero no
+distinguen individualmente cada fruto. Esto significa que dos
+manzanas en contacto pueden aparecer representadas como una única
+región, circunstancia que debe tenerse en cuenta al interpretar
+las métricas de detección.
+
+Existen también restricciones relativas a las bibliotecas y funciones
+que pueden utilizarse durante la implementación, de acuerdo con las
+condiciones establecidas en la asignatura.
+
+Finalmente, el alcance del proyecto se limita a la obtención de
+máscaras de segmentación a partir de imágenes bidimensionales.
+Aunque la motivación del trabajo está relacionada con la recolección
+automatizada, no se aborda la estimación de la posición tridimensional
+de los frutos, la planificación de movimientos del robot ni el
+proceso físico de recogida.
 
 %==============================================================================
 \section{Análisis del conjunto de datos}
@@ -250,11 +349,444 @@ También se implementaron dos refinadores exploratorios. La transformada circula
 
 \subsection{Partición de datos y validación cruzada}
 
+El rendimiento de los métodos de segmentación depende en gran medida
+de los parámetros utilizados. Si estos se seleccionan y se evalúan
+sobre las mismas imágenes, existe el riesgo de obtener una configuración
+demasiado adaptada al conjunto de datos disponible. Para estudiar su
+comportamiento ante imágenes nuevas, se establece una separación entre
+las imágenes destinadas al desarrollo y aquellas reservadas para
+la evaluación final.
+
+De las 100 imágenes disponibles, 80 se destinan al desarrollo
+(\textit{dev}) y las 20 restantes al conjunto de prueba interno
+(\textit{test}). Dado que las imágenes proceden de una misma secuencia
+de vídeo, dos fotogramas consecutivos pueden contener prácticamente
+los mismos frutos. Una distribución aleatoria podría provocar que
+observaciones muy similares apareciesen en ambos conjuntos y
+favorecer artificialmente los resultados. Para reducir este problema,
+la partición se realiza mediante bloques de cinco fotogramas
+consecutivos, utilizando una semilla fija que garantiza la
+reproducibilidad del reparto.
+
+Sobre las 80 imágenes de desarrollo se aplica una validación cruzada
+de cuatro particiones (\textit{4-fold cross-validation}). Estas
+imágenes se distribuyen en cuatro grupos de 20, reservando en cada
+iteración uno de ellos para la validación y utilizando los tres
+restantes para ajustar aquellos métodos que lo requieren. La
+Tabla \ref{tab:particion} representa cómo se alternan los grupos
+durante las cuatro iteraciones.
+
+\begin{table}[H]
+    \centering
+    \caption{Distribución de las imágenes durante la validación cruzada.}
+    \label{tab:particion}
+    \small
+    \begin{tabular}{lccccc}
+        \toprule
+        & \multicolumn{4}{c}{Desarrollo (80 imágenes)}
+        & Test (20) \\
+        \cmidrule(lr){2-5}
+        Iteración & Grupo A & Grupo B & Grupo C & Grupo D & \\
+        \midrule
+        Fold 1 & \textbf{Val.} & Ajuste & Ajuste & Ajuste & Reservado \\
+        Fold 2 & Ajuste & \textbf{Val.} & Ajuste & Ajuste & Reservado \\
+        Fold 3 & Ajuste & Ajuste & \textbf{Val.} & Ajuste & Reservado \\
+        Fold 4 & Ajuste & Ajuste & Ajuste & \textbf{Val.} & Reservado \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+De este modo, cada imagen de desarrollo interviene una vez en la
+validación y tres veces en el conjunto de ajuste. Además de aprovechar
+las imágenes disponibles, este procedimiento permite estudiar la
+estabilidad de los resultados entre distintas particiones. Todos
+los métodos utilizan los mismos folds, por lo que pueden compararse
+bajo las mismas condiciones.
+
+Las 20 imágenes de test quedan fuera de la búsqueda definitiva de
+hiperparámetros. Una vez seleccionada la configuración ganadora,
+los componentes que requieren ajuste se ajustan sobre las 80 imágenes
+de desarrollo y se realiza la evaluación final.
+
+
 \subsection{Búsqueda de hiperparámetros}
+
+Los métodos implementados presentan una serie de parámetros que
+condicionan su funcionamiento. En una segmentación mediante HSV,
+por ejemplo, se deben establecer los rangos de tono, saturación
+y valor que permiten distinguir el fruto del fondo. De forma
+similar, un filtro de área requiere determinar el tamaño mínimo
+que debe presentar una región para conservarse en la máscara.
+Estos valores, que se establecen antes de ejecutar o ajustar
+el método, se denominan hiperparámetros.
+
+Inicialmente se planteó una experimentación por etapas, seleccionando
+primero los métodos de segmentación y estudiando posteriormente
+la incorporación de refinadores y preprocesadores. Sin embargo,
+un preprocesado que modifica el color de la imagen puede empeorar
+los resultados de una umbralización cuyos parámetros se han ajustado
+previamente sobre imágenes sin procesar. Esto no significa que
+el preprocesado sea inadecuado, sino que podría ser necesario
+modificar también los umbrales de segmentación.
+
+Esta dependencia entre las técnicas justifica realizar una
+\textbf{optimización conjunta del preprocesado, la segmentación
+y el refinado}.
+
+
+\subsubsection*{Definición del espacio de búsqueda}
+
+El análisis exploratorio sirve como punto de partida para determinar
+qué valores resulta razonable probar. Las distribuciones cromáticas
+permiten acotar los umbrales de segmentación, mientras que el tamaño
+y la forma de los frutos proporcionan una referencia para establecer
+los parámetros de refinado. Por ejemplo, se consideran elementos
+estructurantes de distintos tamaños y filtros de área con valores
+comprendidos entre 0 y 600 píxeles.
+
+Estas alternativas se definen en \texttt{main.py}, incluyendo también
+la posibilidad de no aplicar preprocesado o desactivar determinadas
+operaciones de refinado. De esta manera, no solo se estudian los
+parámetros de cada técnica, sino también la conveniencia de
+incorporarla al sistema.
+
+El número de combinaciones posibles aumenta considerablemente al
+considerar los tres bloques de forma conjunta, lo que dificulta
+realizar una búsqueda exhaustiva.
+
+
+\subsubsection*{Optimización mediante Optuna}
+
+Para realizar la búsqueda se utiliza Optuna, una biblioteca de
+optimización de hiperparámetros que permite aprovechar los resultados
+de las configuraciones ya evaluadas para orientar las siguientes
+evaluaciones. En concreto, se emplea el algoritmo TPE
+(\textit{Tree-structured Parzen Estimator}), que estudia qué valores
+se encuentran asociados a configuraciones con mejor rendimiento.
+
+Se realiza un estudio independiente para cada uno de los ocho
+métodos de segmentación, con 600 intentos por método, lo que supone
+un total de 4800 intentos. Cada intento propone una configuración
+completa del sistema que se evalúa mediante validación cruzada.
+
+Los hiperparámetros propuestos se mantienen durante los cuatro
+folds, aunque determinados métodos calculan sus propios parámetros
+a partir de las imágenes de ajuste. Es el caso del canal cromático
+a medida, cuyo umbral de segmentación se aprende utilizando las
+60 imágenes de ajuste de cada fold.
+
+Durante la búsqueda solo se calculan las métricas necesarias para
+la selección. Además, mediante una estrategia de poda
+(\textit{MedianPruner}), pueden interrumpirse aquellos intentos
+cuyo rendimiento parcial resulta poco prometedor, evitando completar
+los cuatro folds cuando no resulta conveniente.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{01_convergencia_optuna.png}
+    \caption{Evolución del mejor resultado encontrado por Optuna
+    para cada método de segmentación.}
+    \label{fig:convergencia_optuna}
+\end{figure}
+
+La Figura \ref{fig:convergencia_optuna} permite observar cómo
+mejora el rendimiento de los métodos a medida que se prueban
+nuevas configuraciones. Los incrementos de las curvas corresponden
+a intentos que superan el mejor resultado anterior, mientras
+que los tramos horizontales representan periodos sin mejoras.
+La estabilización de una curva no implica necesariamente que
+se haya encontrado la configuración óptima.
+
+
+\subsubsection*{Organización de los experimentos}
+
+El archivo \texttt{main.py} centraliza la configuración de los
+experimentos: métodos disponibles, espacios de búsqueda, número
+de intentos, métricas y criterio de selección. La experimentación
+se organiza mediante tres operaciones:
+
+\begin{itemize}
+    \item \textbf{Optimizar:} busca los hiperparámetros de cada
+    método mediante Optuna y almacena los resultados de los intentos.
+
+    \item \textbf{Comparar:} recupera hasta tres de las mejores
+    configuraciones distintas de cada método y las evalúa nuevamente
+    sobre los cuatro folds, utilizando las once métricas.
+    En total, se comparan 22 configuraciones finalistas.
+
+    \item \textbf{Test:} evalúa la configuración ganadora sobre
+    las 20 imágenes del conjunto de prueba interno.
+\end{itemize}
+
+Los resultados y los hiperparámetros se almacenan en archivos
+que permiten recuperar las configuraciones evaluadas y generar
+posteriormente las tablas y gráficas sin repetir los experimentos.
+
 
 \subsection{Métricas de evaluación}
 
+La evaluación del sistema se aborda desde dos perspectivas:
+la coincidencia entre las máscaras obtenidas y las de referencia,
+y la capacidad de los métodos para localizar las regiones
+correspondientes a los frutos. Para estudiar ambos aspectos
+se utilizan once métricas, agrupadas en métricas por píxeles,
+por objetos y espaciales.
+
+
+\subsubsection*{Métricas por píxeles}
+
+Las métricas por píxeles se calculan a partir de la matriz de
+confusión entre la máscara predicha y la de referencia.
+Se consideran verdaderos positivos (TP) los píxeles de fruto
+correctamente identificados, falsos positivos (FP) los píxeles
+de fondo clasificados como fruto, falsos negativos (FN) los
+píxeles de fruto no detectados y verdaderos negativos (TN)
+los píxeles de fondo correctamente clasificados.
+
+\begin{table}[H]
+    \centering
+    \caption{Métricas de evaluación por píxeles.}
+    \label{tab:metricas_pixeles}
+    \small
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcp{5cm}p{3.5cm}}
+        \toprule
+        Métrica & Fórmula & Interpretación & Aporte \\
+        \midrule
+
+        Accuracy &
+        {\footnotesize $\frac{TP+TN}{TP+TN+FP+FN}$} &
+        Proporción de píxeles acertados. &
+        Limitado por el fondo. \\
+
+        Precision &
+        {\footnotesize $\frac{TP}{TP+FP}$} &
+        Fiabilidad de los píxeles detectados como fruto. &
+        Evalúa falsas detecciones. \\
+
+        Recall &
+        {\footnotesize $\frac{TP}{TP+FN}$} &
+        Proporción de superficie del fruto recuperada. &
+        Evalúa pérdidas de fruta. \\
+
+        FPR &
+        {\footnotesize $\frac{FP}{FP+TN}$} &
+        Proporción de fondo detectado como fruto. &
+        Evalúa falsas alarmas. \\
+
+        \textbf{IoU} &
+        {\footnotesize $\frac{TP}{TP+FP+FN}$} &
+        Coincidencia entre ambas máscaras. &
+        \textbf{Principal: segmentación.} \\
+
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Una característica importante del conjunto de datos es el
+desequilibrio entre las dos clases. En una imagen típica,
+aproximadamente el 95\,\% de los píxeles pertenecen al fondo,
+por lo que una predicción completamente vacía podría obtener
+una Accuracy próxima al 95\,\% sin detectar ninguna manzana.
+
+IoU (\textit{Intersection over Union}) evita este problema al
+no considerar los verdaderos negativos y medir exclusivamente
+la coincidencia entre las máscaras de fruto. Sin embargo,
+al trabajar por píxeles, perder una manzana de gran superficie
+tiene una mayor repercusión sobre esta métrica que perder una
+manzana pequeña. Esta limitación justifica la incorporación
+de métricas que evalúen las regiones independientemente de
+su tamaño.
+
+
+\subsubsection*{Métricas por objetos}
+
+Para evaluar la detección de frutos se identifican los componentes
+conectados de ambas máscaras mediante conectividad de ocho vecinos,
+considerando también las conexiones diagonales. A diferencia de
+la evaluación por píxeles, es necesario establecer una
+correspondencia entre las regiones predichas y las de referencia.
+
+Para ello, se calcula el IoU entre las regiones que presentan
+algún solapamiento y se ordenan las parejas de mayor a menor
+coincidencia. Se aceptan aquellas cuyo IoU es estrictamente
+superior a 0.25, siempre que ninguna de las dos regiones haya
+sido asignada anteriormente. Este umbral permite admitir
+detecciones cuya localización presenta cierta coincidencia con
+el fruto, aunque la segmentación de su superficie no sea precisa.
+
+Las regiones emparejadas se consideran verdaderos positivos,
+las predicciones sin correspondencia se consideran falsos
+positivos y las regiones de referencia no emparejadas se
+consideran falsos negativos. No existen verdaderos negativos
+por objetos, ya que no se dispone de un conjunto definido
+de regiones pertenecientes al fondo.
+
+\begin{table}[H]
+    \centering
+    \caption{Métricas de evaluación por objetos.}
+    \label{tab:metricas_objetos}
+    \small
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{p{2.6cm}cp{4.2cm}p{3cm}}
+        \toprule
+        Métrica & Fórmula & Interpretación & Aporte \\
+        \midrule
+
+        Object Precision &
+        {\footnotesize $\frac{TP_o}{TP_o+FP_o}$} &
+        Proporción de regiones predichas correctamente. &
+        Fiabilidad de las detecciones. \\
+
+        Object Recall &
+        {\footnotesize $\frac{TP_o}{TP_o+FN_o}$} &
+        Proporción de regiones originales detectadas. &
+        Identifica frutos omitidos. \\
+
+        \textbf{Object F1} &
+        {\footnotesize $\frac{2TP_o}{2TP_o+FP_o+FN_o}$} &
+        Equilibrio entre precisión y recall. &
+        \textbf{Principal: detección.} \\
+
+        Panoptic Quality &
+        {\footnotesize $\frac{\sum_{(p,g)\in M} IoU(p,g)}
+        {TP_o+(FP_o+FN_o)/2}$} &
+        Detección y calidad del solapamiento. &
+        Complementa Object F1. \\
+
+        Count Error &
+        {\footnotesize $|N_{\mathrm{pred}}-N_{\mathrm{ref}}|$} &
+        Diferencia en el número de regiones. &
+        Indicador de recuento. \\
+
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+El subíndice $o$ indica que los recuentos se realizan sobre
+objetos. Para Panoptic Quality se utiliza un umbral de IoU
+estrictamente superior a 0.5, tanto en las correspondencias
+del conjunto $M$ como en sus recuentos asociados.
+
+La principal limitación de esta evaluación se encuentra en
+las propias máscaras de referencia. Al tratarse de máscaras
+binarias, dos manzanas en contacto pueden formar parte de un
+mismo componente conectado. Por tanto, las métricas por objetos
+deben interpretarse como una aproximación a la detección
+de frutos individuales.
+
+
+\subsubsection*{Métricas espaciales}
+
+Como medida complementaria se utiliza la distancia de Hausdorff,
+que cuantifica la separación entre los contornos de las máscaras
+predicha y de referencia. Su cálculo considera la distancia
+desde cada punto de un contorno hasta el punto más próximo del
+otro, tomando la mayor distancia obtenida en ambas direcciones.
+Esto permite identificar errores espaciales importantes, como
+la aparición de regiones alejadas de los frutos originales.
+
+La distancia se normaliza mediante la diagonal de la imagen.
+Cuando alguna de las máscaras está vacía, el resultado no se
+encuentra definido y se excluye del cálculo de las medias.
+
+Durante el desarrollo se descartaron Dice y Specificity, puesto
+que aportaban información redundante con IoU y FPR,
+respectivamente.
+
+
 \subsection{Criterio de selección}
+
+Tal y como se plantea en los objetivos del trabajo, interesa
+localizar el mayor número posible de frutos y delimitar
+correctamente su superficie. IoU permite evaluar la calidad
+de la segmentación, mientras que Object F1 permite estudiar
+la detección de regiones independientemente de su tamaño.
+Por este motivo, se establecen \textbf{IoU y Object F1 global
+como las dos métricas principales del proyecto}.
+
+Para IoU se calcula primero la media de las imágenes de
+validación de cada fold y, posteriormente, la media entre
+los cuatro folds. En el caso de Object F1, se acumulan los
+verdaderos positivos, falsos positivos y falsos negativos
+de todas las imágenes de validación:
+
+\begin{equation*}
+    F1_{\mathrm{global}} =
+    \frac{2TP_o}{2TP_o+FP_o+FN_o}
+\end{equation*}
+
+La razón de utilizar esta agregación es que el número de
+frutos varía considerablemente entre imágenes. Una media
+del F1 por imagen concedería la misma importancia a una
+fotografía con dos regiones que a otra con cien. Al acumular
+los recuentos, cada región contribuye al resultado
+independientemente de la imagen a la que pertenece.
+El mismo procedimiento se aplica a Object Precision y
+Object Recall.
+
+Como criterio automático de selección se utiliza la media
+armónica de ambas métricas:
+
+\begin{equation*}
+    H =
+    \frac{2\,\overline{\mathrm{IoU}}\,F1_{\mathrm{global}}}
+    {\overline{\mathrm{IoU}}+F1_{\mathrm{global}}}
+    \label{eq:criterio_seleccion}
+\end{equation*}
+
+La media armónica penaliza en mayor medida los desequilibrios
+entre las dos métricas que la media aritmética. Esto evita que
+un valor elevado en una de ellas compense en exceso un
+rendimiento bajo en la otra, sin necesidad de establecer
+ponderaciones adicionales. Cuando ambas métricas son cero,
+el criterio conjunto también toma un valor de cero.
+
+\begin{table}[H]
+    \centering
+    \caption{Ejemplo ilustrativo de selección mediante media armónica.}
+    \label{tab:media_armonica}
+    \small
+    \begin{tabular}{lcccc}
+        \toprule
+        Config. & IoU & F1 & M. aritmética & M. armónica \\
+        \midrule
+        A & 0.95 & 0.45 & 0.70 & 0.611 \\
+        B & 0.45 & 0.95 & 0.70 & 0.611 \\
+        C & 0.70 & 0.70 & 0.70 & \textbf{0.700} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+En la Tabla \ref{tab:media_armonica}, las tres configuraciones
+presentan la misma media aritmética, a pesar de tener
+comportamientos distintos. La media armónica favorece la
+configuración C, cuyo rendimiento es más equilibrado.
+
+
+\subsubsection*{Clasificación de los resultados}
+
+Para analizar los resultados se generan tres clasificaciones,
+ordenadas de mayor a menor según:
+
+\begin{itemize}
+    \item \textbf{IoU medio:} calidad de la segmentación.
+    \item \textbf{Object F1 global:} capacidad de detección.
+    \item \textbf{Media armónica:} equilibrio entre ambas.
+\end{itemize}
+
+Las tres clasificaciones contienen las once métricas, sus
+desviaciones típicas entre folds y los valores globales de
+las métricas de detección. La desviación permite estudiar
+la estabilidad de cada método, mientras que las métricas
+secundarias ayudan a identificar las causas de las diferencias
+de rendimiento.
+
+La selección de la configuración ganadora se realiza mediante
+la media armónica, utilizando los valores sin redondear.
+En caso de empate, se prioriza la configuración cuyo menor
+valor entre IoU y Object F1 global sea mayor. Si persiste
+el empate, se emplea un orden fijo por identificadores.
 
 %==============================================================================
 \section{Resultados}
@@ -275,18 +807,10 @@ La comparación en CV reúne 22 configuraciones (los mejores intentos de cada
 método) sobre las 80 imágenes de desarrollo, con las once métricas. La búsqueda de
 hiperparámetros exploró unos 4\,800 intentos de Optuna en total (600 por método),
 de los cuales se completaron unos 3\,400; el resto se podó al no resultar
-prometedores. La figura~\ref{fig:convergencia} muestra cómo evoluciona el mejor
+prometedores. La figura~\ref{fig:convergencia_optuna} muestra cómo evoluciona el mejor
 criterio acumulado de cada método a lo largo de su estudio: no es una curva de
 aprendizaje con más datos, sino la mejora del mejor valor encontrado conforme se
 prueban configuraciones.
-
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=0.66\textwidth]{01_convergencia_optuna.png}
-    \caption{Convergencia de la búsqueda de hiperparámetros: mejor criterio
-    (media armónica) acumulado por método frente al número de intentos de Optuna.}
-    \label{fig:convergencia}
-\end{figure}
 
 \FloatBarrier
 \subsection{Comparativa de métodos en validación cruzada}
