@@ -31,3 +31,7 @@ results/optuna/
 # Memoria: solo se versiona el fuente LaTeX; auxiliares, PDF y figuras no
 memoria/*
 !memoria/memoria.tex
+
+# Figuras utilizadas en la memoria
+!/memoria/figuras/
+!/memoria/figuras/**
