@@ -19,7 +19,7 @@ class AperturaMascara(MaskRefiner):
         self.iteraciones = iteraciones
 
     def apply(self, mask: Mask) -> Mask:
-        # Construimos el elemento estructurante con la forma configurada.
+        # Construimos el elemento estructurante con la forma configurada
         formas = {"elipse": cv2.MORPH_ELLIPSE, "rect": cv2.MORPH_RECT}
         elemento = cv2.getStructuringElement(formas[self.forma], (self.ksize, self.ksize))
         abierta = cv2.morphologyEx(

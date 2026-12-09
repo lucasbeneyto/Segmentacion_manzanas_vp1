@@ -27,15 +27,14 @@ from apple_seg.evaluation.object_metrics import ObjectF1, ObjectPrecision, Objec
 def tabla_cv(
     tabla: pd.DataFrame, metrica_principal: Metric | None = None, decimales: int | None = 3
 ) -> pd.DataFrame:
-    """Combinación x métrica con media ± desviación ENTRE FOLDS.
+    """Devuelve la media y la desviación entre folds para cada combinación y métrica.
 
     Agrega en dos etapas:
         1. media de cada métrica sobre las imágenes de cada fold -> k valores
         2. media y desviación típica sobre esos k valores
 
-    No es lo mismo que agregar todas las filas de golpe: la desviación entre
-    folds mide si la configuración es estable; la desviación entre imágenes
-    solo mide lo distintas que son las fotos.
+    Primero sacamos una media por fold. La desviación de esas medias nos
+    sirve para ver si el resultado cambia mucho de un fold a otro.
 
     Args:
         tabla: Tabla larga de `cross_validate` (filas con `split = "val"`).
@@ -56,16 +55,16 @@ def tabla_cv(
         raise ValueError("La tabla no tiene filas de validación (split = 'val').")
 
     combinacion = ["preprocessor_id", "segmenter_id"]
-    # Etapa 1: media de cada métrica sobre las imágenes de cada fold.
+    # Etapa 1: media de cada métrica sobre las imágenes de cada fold
     por_fold = val.groupby(combinacion + ["metric", "fold"], sort=False)["value"].mean()
-    # Etapa 2: media y desviación típica (muestral, ddof=1) de esos k valores.
+    # Etapa 2: media y desviacion típica muestral (ddof=1) entre folds
     resumen = por_fold.groupby(level=[0, 1, 2], sort=False).agg(["mean", "std"])
     resumen.columns = ["media", "std"]
 
-    # Formato ancho: una fila por combinación y, por métrica, (media, std).
+    # Las métricas pasan del índice a las columnas: (métrica, media o std)
     ancha = resumen.unstack("metric")
     ancha.columns = ancha.columns.swaplevel(0, 1)
-    orden_metricas = list(dict.fromkeys(val["metric"]))  # orden de aparición
+    orden_metricas = list(dict.fromkeys(val["metric"]))  # orden de aparicion
     ancha = ancha.reindex(
         columns=pd.MultiIndex.from_product([orden_metricas, ["media", "std"]])
     )
@@ -82,7 +81,9 @@ def tabla_cv(
 
 
 def ordenar_media_armonica(tabla: pd.DataFrame) -> pd.DataFrame:
-    """Orden conjunto: media armónica, menor de las dos métricas e identificadores."""
+    """Ordena por media armónica y resuelve los empates con la menor métrica y los ids."""
+    # A igual media armónica, se prefiere el mayor valor de la métrica más baja
+    # Los identificadores dejan fijo el orden si sigue el empate
     return tabla.sort_values(
         [("media_armonica", "valor"), ("media_armonica", "minimo"),
          "preprocessor_id", "segmenter_id"],
@@ -106,7 +107,8 @@ def clasificaciones_cv(
 
     val = tabla[tabla["split"] == "val"]
     por_id = {metrica.id: metrica for metrica in metricas}
-    # FPR y Hausdorff pueden faltar para una imagen si no están definidas.
+    # Una fila por combinacion, fold, imagen y métrica
+    # FPR y Hausdorff pueden faltar para una imagen si no están definidas
     obligatorias = set(por_id) - {"fpr", "hausdorff"}
     if val.duplicated([*ejes, *muestra, "metric"]).any():
         raise ValueError("Hay métricas duplicadas para una misma combinación e imagen.")
@@ -118,6 +120,8 @@ def clasificaciones_cv(
     if not pd.api.types.is_numeric_dtype(valores_iou) or not valores_iou.between(0, 1).all():
         raise ValueError("Los valores de IoU deben ser finitos y estar entre 0 y 1.")
 
+    # Cobertura por métrica: las obligatorias deben tener todos los pares (fold, imagen)
+    # Las demás pueden tener menos pares, pero ninguno de fuera de la validacion
     for (pre, seg), grupo in val.groupby(ejes, sort=False):
         por_metrica = {
             nombre: set(filas[muestra].itertuples(index=False, name=None))
@@ -128,31 +132,35 @@ def clasificaciones_cv(
         ):
             raise ValueError(f"Cobertura de validación incompatible para {pre}+{seg}.")
 
-    # Los recuentos están repetidos en tres métricas: usamos solo una fila por imagen.
+    # Recuentos repetidos en tres métricas: basta la fila de F1 de cada imagen
     objetos = val[val["metric"] == "object_f1"]
+    # Los valores no numericos pasan a NaN para detectarlos en la misma comprobacion
     conteos = objetos[recuentos].apply(pd.to_numeric, errors="coerce")
     if not ((conteos >= 0) & (conteos < float("inf")) & (conteos % 1 == 0)).all().all():
         raise ValueError("Los recuentos por objeto deben ser enteros no negativos y finitos.")
     objetos = objetos.assign(**{columna: conteos[columna].map(int) for columna in recuentos})
+    # El evaluador agrupa por métrica: se le pasan los mismos recuentos para las tres
     filas = objetos.to_dict("records")
     for nombre in METRICAS_OBJETOS:
         if nombre != "object_f1":
             filas.extend(objetos.assign(metric=nombre).to_dict("records"))
     evaluador = Evaluator([ObjectPrecision(), ObjectRecall(), ObjectF1()])
-    # El resumen usa los recuentos para el valor global, no los valores por imagen.
+    # El resumen usa los recuentos para el valor global, no los valores por imagen
     globales = pd.DataFrame(evaluador.summarize(filas))
     valores = globales.pivot(index=ejes, columns="metric", values="global_value")
     valores.columns = pd.MultiIndex.from_product([valores.columns, ["global"]])
     totales = globales[globales["metric"] == "object_f1"].set_index(ejes)[recuentos]
     totales.columns = pd.MultiIndex.from_product([recuentos, ["total"]])
 
+    # Juntamos las medias de CV, los valores globales y los recuentos de cada combinacion
+    # Redondeamos solo al mostrar la tabla para no crear empates
     resumen = tabla_cv(val, decimales=None).join(valores).join(totales)
     iou = resumen[("iou", "media")]
     f1 = resumen[("object_f1", "global")]
     if not iou.between(0, 1).all() or not f1.between(0, 1).all():
         raise ValueError("IoU medio y Object F1 global deben ser finitos y estar entre 0 y 1.")
     suma = iou + f1
-    # H = 2 * IoU * F1 / (IoU + F1); si ambos son cero, H = 0.
+    # H = 2 * IoU * F1 / (IoU + F1); si ambos son cero, H = 0
     resumen[("media_armonica", "valor")] = 2 * iou * f1 / suma.where(suma != 0, 1)
     resumen[("media_armonica", "minimo")] = resumen[[iou.name, f1.name]].min(axis=1)
     return {

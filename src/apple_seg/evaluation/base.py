@@ -1,24 +1,18 @@
 """Contrato del bloque de evaluación: la clase padre `Metric`.
 
-REGLA DEL CONTRATO
-    entrada : (pred: Mask bool (H, W), gt: Mask bool (H, W))  -- misma forma
-    salida  : float  (un único número por imagen)
+`compute` compara dos máscaras booleanas del mismo tamaño y devuelve un
+`float` por imagen. Por defecto, `aggregate` saca la media. Para calcular
+una métrica global como el IoU del conjunto, se pueden acumular los recuentos
+antes de aplicar la fórmula. `higher_is_better` indica cómo ordenar y resaltar
+los resultados en las tablas.
 
-Puntos clave:
-    - `compute` se evalúa imagen a imagen; `aggregate` decide cómo se resume el
-      conjunto (media por defecto; algunas métricas requieren acumular
-      confusiones y calcular el valor global, p. ej. IoU "dataset-level").
-    - `higher_is_better` permite que el reporting ordene y resalte las tablas
-      automáticamente, sin casos especiales por métrica.
-    - Cada métrica trata las máscaras vacías según su fórmula y sus convenciones.
-      Si no se puede calcular y no hay una convención definida, devuelve NaN.
-      El evaluador excluye esos resultados de las estadísticas.
+Cada métrica decide qué valor dar cuando una máscara está vacía. Si no se
+puede calcular y no hay un valor definido para ese caso, devuelve `NaN` y
+el evaluador deja ese resultado fuera del resumen.
 
-      Por tanto, tenemos tres características fundamentales:
-        - Muchísimo fondo respecto a la superficie de las manzanas.
-        - Numerosas manzanas por imagen.
-        - Regiones de diferentes tamaños.
-    Estas características deben condicionar nuestra evaluación.
+En estas imágenes hay mucho fondo y varias manzanas de tamaños distintos.
+Por eso, además de medir el acierto por píxel, interesa ver qué regiones
+se detectan.
 """
 
 from __future__ import annotations
@@ -34,10 +28,10 @@ from apple_seg.core.types import Mask, check_same_shape
 
 
 class Metric(ABC):
-    """CLASE PADRE del bloque de evaluación.
+    """Clase base de las métricas.
 
-    Subclases: implementar `compute`; sobrescribir `aggregate` solo si la
-    métrica no es promediable por imagen.
+    Cada métrica implementa `compute`. Si necesita un resumen distinto de la
+    media por imagen, puede definir su propio `aggregate`.
 
     Args:
         name: Nombre de la métrica en las tablas. Las métricas del proyecto lo
@@ -48,7 +42,7 @@ class Metric(ABC):
     """
 
     # `name` puede fijarse en la clase (nombre por defecto de todas sus
-    # instancias) o pasarse al constructor (solo esa instancia).
+    # instancias) o pasarse al constructor (solo esa instancia)
     name: str | None = None
     higher_is_better: bool = True
 
@@ -91,7 +85,7 @@ def confusion(
 ) -> tuple[int, int, int, int]:
     check_same_shape(mascara_predicha, mascara_original)
 
-    # Contamos los aciertos y errores por píxel.
+    # Recuentos por píxel: TP, FP, FN y TN
     verdaderos_positivos = int(np.count_nonzero(mascara_predicha & mascara_original))
     falsos_positivos = int(np.count_nonzero(mascara_predicha & ~mascara_original))
     falsos_negativos = int(np.count_nonzero(~mascara_predicha & mascara_original))
@@ -111,7 +105,7 @@ def confusion_objetos(
 
     check_same_shape(mascara_predicha, mascara_original)
 
-    # Identificamos las regiones independientes.
+    # Componentes con conectividad 8 para incluir las uniones diagonales
     numero_predichas, etiquetas_predichas, datos_predichos, _ = (
         cv2.connectedComponentsWithStats(
             mascara_predicha.astype(np.uint8), connectivity=8
@@ -123,26 +117,26 @@ def confusion_objetos(
         )
     )
 
-    # Descontamos el fondo.
+    # El recuento de componentes incluye la etiqueta 0 del fondo
     numero_predichas -= 1
     numero_originales -= 1
 
-    # Obtenemos el área de cada región.
     areas_predichas = datos_predichos[:, cv2.CC_STAT_AREA]
     areas_originales = datos_originales[:, cv2.CC_STAT_AREA]
 
-    # Buscamos las regiones que coinciden.
+    # Parejas de etiquetas donde ambas máscaras tienen fruto
     coincidencias = mascara_predicha & mascara_original
 
     parejas = np.column_stack(
         (etiquetas_predichas[coincidencias], etiquetas_originales[coincidencias])
     ).astype(np.int32)
 
+    # Cada aparicion de una pareja suma un píxel a su interseccion
     parejas, intersecciones = np.unique(parejas, axis=0, return_counts=True)
 
     candidatos = []
 
-    # Calculamos el IoU entre las regiones coincidentes.
+    # IoU = interseccion / (área predicha + área original − interseccion)
     for (predicha, original), interseccion in zip(parejas, intersecciones):
         union = areas_predichas[predicha] + areas_originales[original]
         union -= interseccion
@@ -151,14 +145,14 @@ def confusion_objetos(
         if iou > umbral:
             candidatos.append((iou, predicha, original))
 
-    # Ordenamos las coincidencias de mayor a menor IoU.
+    # Parejas por IoU de mayor a menor para resolver primero las mejores coincidencias
     candidatos.sort(reverse=True)
 
     predichas_acertadas = set()
     originales_acertadas = set()
     valores_iou = []
 
-    # Evitamos contar una misma región varias veces.
+    # Cada región solo puede emparejarse una vez para evitar duplicar aciertos
     for iou, predicha, original in candidatos:
         if predicha in predichas_acertadas:
             continue
@@ -169,6 +163,7 @@ def confusion_objetos(
         originales_acertadas.add(original)
         valores_iou.append(iou)
 
+    # Los objetos que quedan sin pareja cuentan como FP en prediccion o FN en referencia
     verdaderos_positivos = len(valores_iou)
     falsos_positivos = numero_predichas - verdaderos_positivos
     falsos_negativos = numero_originales - verdaderos_positivos

@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 class AppleDataset:
-    """Conjunto de muestras con utilidades de inspección y submuestreo."""
+    """Trabaja con todas las muestras del cargador o con una selección de ellas."""
 
     def __init__(self, loader: ImageLoader, indices: Sequence[int] | None = None) -> None:
         self._loader = loader
@@ -33,7 +33,7 @@ class AppleDataset:
             if fuera:
                 raise IndexError(f"Índices fuera del rango del loader (0..{total - 1}): {fuera[:5]}")
 
-        # La variable descripcion guardará las métricas calculadas del dataset 
+        # Estadisticas guardadas tras el primer recorrido del dataset
         self._descripcion: dict | None = None
 
     # --- Funciones de acceso ---
@@ -65,8 +65,7 @@ class AppleDataset:
 
     def get_by_id(self, sample_id: str) -> Sample:
         """
-        Devuelve la muestra correspondiente al identificador dado, siempre y cuando se encuentre
-        entre las muestras de esta vista.
+        Devuelve la muestra con ese id. Lanza `KeyError` si no está en esta vista.
         """
         indice = self._loader.index_of(sample_id)
         if indice not in set(self._indices):
@@ -87,6 +86,7 @@ class AppleDataset:
         no por índice, y el orden recibido se respeta para que dos ejecuciones
         con el mismo split recorran las imágenes en el mismo orden.
         """
+        # Se resuelven los ids en el loader, pero solo se aceptan los de esta vista
         indices_permitidos = set(self._indices)
         indices: list[int] = []
         ausentes: list[str] = []
@@ -123,21 +123,21 @@ class AppleDataset:
         """
         Vista del dataset con solo las muestras cuyo ground truth tiene algún píxel de manzana.
         
-        Útil para informar métricas sin el sesgo de las imágenes vacías, que
-        dan valores degenerados. Lee todo el dataset: no llamarla en bucles.
+        Sirve para calcular métricas dejando fuera las imágenes sin fruta.
+        Lee todas las muestras de la vista, así que conviene llamarlo una sola vez.
         """
         posiciones = [
             p for p, s in enumerate(self) if s.gt_mask is not None and bool(s.gt_mask.any())
         ]
         return self.subset(posiciones)
 
-    # --- Funciones de estadísticas sobre el dataset ---
+    # --- Funciones de estadisticas sobre el dataset ---
     def describe(self, min_area: int = 0, force: bool = False) -> dict:
         """
         Estadísticas descriptivas del conjunto.
         
-        Recorre TODO el dataset leyendo de disco, así que tarda; el resultado
-        queda memorizado y las llamadas siguientes son inmediatas.
+        La primera vez lee las muestras de disco y guarda el resultado.
+        Las siguientes llamadas devuelven ese resultado salvo que se pase `force=True`.
 
         El diccionario devuelto es serializable a JSON (solo tipos nativos),
         para poder volcarlo junto a los resultados de un run.
@@ -158,14 +158,14 @@ class AppleDataset:
 
         for sample in self:
             alto, ancho = sample.shape
-            # La resolucion que se expone es tras el resize del dataloader
-            # Lo que guarda el la resolucion con la que se trabaja, NO la original de las imágenes
+            # Resolucion de trabajo, después del redimensionado del loader si lo hay
             resoluciones[f"{ancho}x{alto}"] += 1
 
             if sample.gt_mask is None:
                 sin_gt.append(sample.sample_id)
                 continue
 
+            # En una máscara booleana, la media es la fracción de píxeles de fruto
             ratios.append(float(sample.gt_mask.mean()))
             n_manzanas = self._contar_manzanas(sample, min_area)
             recuentos.append(n_manzanas)
@@ -189,22 +189,21 @@ class AppleDataset:
         """
         Número de manzanas en el ground truth de una muestra.
 
-        Si el loader conservó el mapa de etiquetas (`keep_instances=True`), el
-        recuento es exacto. Si no, se cuentan componentes conexas de la máscara
-        booleana, y entonces DOS MANZANAS EN CONTACTO CUENTAN COMO UNA: el
-        número es un límite inferior, no la verdad.
+        Si la muestra trae etiquetas de instancia, contamos las distintas de cero.
+        Si solo trae una máscara binaria, contamos regiones conectadas: dos
+        manzanas que se tocan pueden contar como una sola. En ese caso `min_area`
+        permite dejar fuera las regiones más pequeñas.
         """
         if sample.gt_mask is None:
             return 0
 
-        # El loader no mete instances al crear los samples
-        # se tiene en cuenta para futuras mejoras
+        # Si se guardaron las instancias, cada etiqueta distinta de 0 cuenta como un fruto
         etiquetas = sample.meta.get("instances")
         if etiquetas is not None:
             valores = np.unique(etiquetas)
             return int(np.count_nonzero(valores != 0))
 
-        # Esta función de cv2 analiza regiones conectadas en una imagen binaria
+        # Sin etiquetas de instancia, las manzanas en contacto cuentan como una sola región
         n_componentes, _, stats, _ = cv2.connectedComponentsWithStats(
             sample.gt_mask.astype(np.uint8), connectivity=8 # Incluir diagonales
         )

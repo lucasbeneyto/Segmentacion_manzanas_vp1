@@ -34,10 +34,13 @@ class EstiramientoPercentiles(Preprocessor):
 
     def apply(self, image: Image) -> Image:
         lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB).astype(np.float32)
+        # Límites de contraste por canal y por imagen
         for nombre in self.canales:
             canal = lab[..., _CANAL[nombre]]
             bajo, alto = np.percentile(canal, [self.p_min, self.p_max])
-            if alto > bajo:  # canal casi constante: no se estira (evita dividir entre 0)
+            # Si los percentiles coinciden, se deja el canal intacto para no dividir entre cero
+            if alto > bajo:
                 lab[..., _CANAL[nombre]] = (canal - bajo) / (alto - bajo) * 255
+        # Saturacion fuera del rango de percentiles antes de volver a uint8
         lab = np.clip(lab, 0, 255).astype(np.uint8)
         return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)

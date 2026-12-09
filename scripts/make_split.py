@@ -79,7 +79,7 @@ def _generar(args: argparse.Namespace) -> int:
     from apple_seg.data.splits import block_kfold, random_split, save_folds, save_split
 
     dev_ratio, block_size, seed = args.dev_ratio, args.block_size, args.seed
-    k_folds = args.k_folds or None  # 0 -> sin validación cruzada
+    k_folds = args.k_folds or None  # 0 -> sin validacion cruzada
     split_path, folds_path = args.split_path, args.folds_path
 
     destinos = [split_path] + ([folds_path] if k_folds else [])
@@ -94,8 +94,8 @@ def _generar(args: argparse.Namespace) -> int:
     # El loader se usa solo para obtener los identificadores: así el split
     # contiene exactamente las muestras que el pipeline va a cargar, con el
     # mismo emparejamiento imagen-máscara. No lee ninguna imagen (lectura
-    # perezosa). `limit` y `resize` se ignoran a propósito: la partición
-    # siempre cubre el dataset completo.
+    # perezosa). `limit` y `resize` se ignoran a proposito: la particion
+    # siempre cubre el dataset completo
     loader = DiskImageLoader(
         images_dir=args.images_dir,
         masks_dir=args.masks_dir,

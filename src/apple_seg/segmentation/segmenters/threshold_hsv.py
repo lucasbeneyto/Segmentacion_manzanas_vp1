@@ -20,6 +20,7 @@ class UmbralHSV(Segmenter):
     """
 
     def __init__(self, rangos: Sequence[Sequence[Sequence[int]]], **kwargs) -> None:
+        # Comprobacion de los límites según la escala HSV de OpenCV
         limites = []
         for inferior, superior in rangos:
             if len(inferior) != 3 or len(superior) != 3:
@@ -37,6 +38,7 @@ class UmbralHSV(Segmenter):
 
     def segment(self, image: Image) -> Mask:
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        # Unión de los intervalos, incluido el del otro extremo del tono si se configuro
         mascara = np.zeros(image.shape[:2], dtype=np.uint8)
         for inferior, superior in self.rangos:
             mascara |= cv2.inRange(hsv, inferior, superior)

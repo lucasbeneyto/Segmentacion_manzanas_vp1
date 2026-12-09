@@ -1,10 +1,10 @@
 """
 Normalización cromática (rgb normalizado).
 
-(r, g, b) = (R, G, B) / (R + G + B): quita la intensidad y deja la
-cromaticidad, reduciendo el efecto de las sombras sobre el color. La
-invarianza es aproximada (la sombra está iluminada por el cielo, más azul).
-Riesgo: en píxeles muy oscuros amplifica el ruido; los brillos quedan grises.
+(r, g, b) = (R, G, B) / (R + G + B). Al dividir por la suma de los canales,
+nos quedamos con la proporción de cada color. Esto reduce el efecto de las
+sombras, aunque la luz del cielo puede darles un tono más azul. En píxeles
+muy oscuros se nota más el ruido y los brillos pueden quedar grises.
 """
 
 from __future__ import annotations
@@ -31,5 +31,7 @@ class NormalizacionCromatica(Preprocessor):
 
     def apply(self, image: Image) -> Image:
         imagen = image.astype(np.float32)
+        # (b, g, r) = (B, G, R) / (B + G + R); eps evita dividir por cero en negro
+        # Se conserva la tercera dimension para dividir los tres canales por la misma suma
         suma = imagen.sum(axis=2, keepdims=True) + self.eps
         return np.clip(imagen / suma * self.escala, 0, 255).astype(np.uint8)

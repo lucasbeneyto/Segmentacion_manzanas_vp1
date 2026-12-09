@@ -14,6 +14,7 @@ from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 
 def _distancias_vecinos(lab: Image) -> tuple[np.ndarray, np.ndarray]:
     """Distancia euclídea al cuadrado entre vecinos horizontales y verticales."""
+    # Enteros con margen para restar colores y elevar las diferencias al cuadrado
     colores = lab.astype(np.int32)
     horizontal = colores[:, 1:] - colores[:, :-1]
     vertical = colores[1:] - colores[:-1]
@@ -28,16 +29,17 @@ def _componentes_vecinos(
     vertical: np.ndarray,
     tolerancia: float,
 ) -> tuple[int, np.ndarray]:
-    """Etiqueta los componentes unidos por enlaces de color entre cuatro vecinos."""
+    """Agrupa píxeles unidos por vecinos horizontales o verticales de color parecido."""
     alto, ancho = horizontal.shape[0], vertical.shape[1]
     malla = np.zeros((2 * alto - 1, 2 * ancho - 1), dtype=np.uint8)
-    # Las posiciones pares representan píxeles. Entre ellas hay un enlace
-    # abierto cuando la diferencia Lab de los dos vecinos pasa el umbral.
+    # Las filas y columnas pares representan los píxeles. Entre dos vecinos
+    # se abre un enlace si su distancia en Lab no supera la tolerancia
     malla[::2, ::2] = 1
     limite = tolerancia * tolerancia
     malla[::2, 1::2] = horizontal <= limite
     malla[1::2, ::2] = vertical <= limite
 
+    # Se etiqueta la malla con conectividad 4 para no saltarse los enlaces en diagonal
     total, etiquetas = cv2.connectedComponents(malla, connectivity=4)
     return total, etiquetas[::2, ::2]
 
@@ -50,6 +52,7 @@ def _alcanzables(
 ) -> Mask:
     """Marca los píxeles unidos a alguna semilla por vecinos similares."""
     total, grupos = _componentes_vecinos(horizontal, vertical, tolerancia)
+    # Las semillas eligen grupos completos; una consulta por etiqueta devuelve la máscara
     alcanzados = np.zeros(total, dtype=bool)
     alcanzados[grupos[semillas]] = True
     return alcanzados[grupos]

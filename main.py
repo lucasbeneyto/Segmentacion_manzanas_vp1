@@ -7,16 +7,18 @@ Flujo completo (desde la raíz del repositorio):
     python main.py comparar                 # los mejores de cada método, con las 11 métricas
     python main.py test                     # UNA vez: el ganador sobre las 20 imágenes de test
 
-Cada método de segmentación tiene su propio estudio de Optuna, que busca a la vez el preprocesado, los parámetros del método (umbrales incluidos) y el
-refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
-métricas y elige el ganador; `test` lo mide una única vez sobre test.
+Optuna prueba el preprocesado, los parámetros del segmentador y el refinado
+juntos. Hay un estudio por método y se usa `CRITERIO_SELECCION` en los folds
+de `dev`. Con `comparar` medimos los mejores intentos con todas las métricas
+y elegimos el ganador. Reservamos `test` para medir esa configuración al final.
 
 Opciones útiles:
     python main.py optimizar --metodos hsv kmeans --intentos 500   # solo algunos métodos, más intentos
     python main.py optimizar --limit 2 --intentos 5                # prueba rápida (estudios aparte)
     python main.py comparar --top 5                                # más candidatos por método
 
-Los estudios se guardan en results/optuna/estudios.db: si una ejecución se interrumpe, relanzar el mismo comando continúa donde se quedó.
+Los estudios se guardan en `results/optuna/estudios.db`. Podemos repetir el
+comando para seguir un estudio que quedó a medias.
 
 `--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte. Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
 
@@ -30,6 +32,7 @@ import json
 import sys
 from pathlib import Path
 
+# Paquete local al ejecutar main.py directamente, sin instalar el proyecto
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 import pandas as pd  # noqa: E402
@@ -97,20 +100,18 @@ from apple_seg.segmentation.segmenters import (  # noqa: E402
     WatershedHSV,
 )
 
-# Configuración de la evaluación
+# Configuracion de la evaluacion
 
-# Métricas principales: IoU medio entre folds y Object F1 global.
+# Métricas principales: IoU medio entre folds y Object F1 global
 METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
 
-# Opciones: "iou", "object_f1" o "media_armonica".
+# Opciones: "iou", "object_f1" o "media_armonica"
 CRITERIO_SELECCION = "media_armonica"
 
-# Intentos de Optuna por método. Subido a 600 porque los espacios de búsqueda se
-# ampliaron (más rangos y pasos más finos en preprocesado, HSV, refinado y
-# segmentadores), así que hace falta muestrear más para que sea fiable.
+# Más intentos por método para cubrir rangos amplios y pasos finos en los tres bloques
 INTENTOS_POR_DEFECTO = 600
 
-# Mejores intentos de cada método que pasan a la comparación final.
+# Mejores intentos de cada método que pasan a la comparacion final
 TOP_POR_DEFECTO = 3
 
 
@@ -134,21 +135,21 @@ BASELINE = "baseline"
 
 
 # ESPACIOS DE BÚSQUEDA
-# Cada intento de Optuna construye una configuración completa:
+# Cada intento de Optuna construye una configuracion completa:
 #
 #     preprocesado  ->  segmentador (con sus umbrales)  ->  refinado
 #
-# Los rangos salen parte del notebook de exploración (notebooks/01_exploracion.ipynb) y parte se exploran aquí por primera vez: 
-# cubren zonas buenas que se han encontrado en la exploración.
-#  Se incluyen también opciones que la exploración vio peores (la normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a b*): 
-# Optuna aprende a evitarlas en pocos intentos y así no se da nada por
-# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración vio inútiles y además son lentas.
+# Rangos de la exploracion (notebooks/01_exploracion.ipynb) y rangos nuevos
+# La normalizacion cromática, el estiramiento de a*/b*, FiltroForma y a* frente a b*
+# también se prueban aunque rindieran peor en la exploracion
+# Sin los refinados Hough y separacion por Watershed: eran lentos y no mejoraban la máscara
 #
-# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado recibe sus propios umbrales: un preprocesado que cambie el color no queda
-# penalizado por umbrales calibrados para la imagen original.
+# Los umbrales se ajustan junto con el preprocesado para que un cambio de color
+# no quede penalizado por umbrales calibrados para la imagen original
 #
-# Además de los métodos "de libro", se incluye `umbral_cromatico`: el canal cromático a medida que propuso la sección 5b del notebook (b* penalizado por
-# verdor, o amarillez dura en RGB). Su umbral no lo busca Optuna, lo aprende el segmentador en fit por IoU global, como en la exploración.
+# `umbral_cromatico` usa el canal de la sección 5b del notebook: b* penalizado
+# por verdor o amarillez dura en RGB. El umbral se ajusta en `fit` por IoU global,
+# como en la exploracion, y no forma parte de la búsqueda de Optuna
 
 
 def _decimal(trial, nombre: str, minimo: float, maximo: float, paso: float) -> float:
@@ -164,6 +165,7 @@ PREPROCESADOS = (
 
 def sugerir_preprocesado(trial):
     """Ningún preprocesado o uno de los siete, con sus parámetros."""
+    # Solo se piden los parametros del preprocesador elegido
     tipo = trial.suggest_categorical("preprocesado", PREPROCESADOS)
     if tipo == "ninguno":
         return Chain([], name=BASELINE)
@@ -190,6 +192,7 @@ def sugerir_preprocesado(trial):
             espacio=trial.suggest_categorical("apertura_lum_espacio", ["hsv", "lab"]),
         )
     if tipo == "realce_dog":
+        # La escala gruesa se define como múltiplo de la fina
         fino = _decimal(trial, "dog_sigma_fino", 0.5, 2.0, 0.25)
         return RealceDoG(
             sigma_fino=fino,
@@ -213,6 +216,7 @@ def sugerir_rangos_hsv(trial) -> list:
     v_min = trial.suggest_int("hsv_v_min", 40, 240, step=5)
     rojo = trial.suggest_categorical("hsv_rojo", [0, 160, 165, 170])  # 0 = sin segunda caja
     rangos = [[[0, s_min, v_min], [h_max, 255, 255]]]
+    # Segundo intervalo porque el rojo aparece en ambos extremos del tono
     if rojo:
         rangos.append([[rojo, s_min, v_min], [179, 255, 255]])
     return rangos
@@ -224,6 +228,7 @@ def sugerir_refinado(trial):
     El orden es el que funcionó en la exploración: quitar motas antes de
     cerrar (al revés, el cierre une motas en manchas que el filtro ya no quita).
     """
+    # En los cuatro pasos, el valor 0 deja el refinador fuera de la cadena
     pasos = []
     apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7, 9])
     if apertura:
@@ -261,8 +266,7 @@ def _segmentador_otsu_lab(trial):
 
 def _segmentador_umbral_cromatico(trial):
     # Canal cromático a medida de la sección 5b: b* penalizado por verdor
-    # (con alpha) o amarillez dura en RGB. El umbral lo aprende el propio
-    # segmentador en fit; aquí solo se buscan el modo y, si procede, alpha.
+    # (con alpha) o amarillez dura en RGB. Aquí solo se buscan el modo y, si procede, alpha
     modo = trial.suggest_categorical("crom_modo", ["amarillez_verde", "amarillez_rgb"])
     alpha = _decimal(trial, "crom_alpha", 0.0, 0.60, 0.05) if modo == "amarillez_verde" else 0.0
     return UmbralCromatico(modo=modo, alpha=alpha)
@@ -302,9 +306,8 @@ def _segmentador_mean_shift(trial):
     )
 
 
-# Método de segmentación -> constructor de su segmentador. Cada uno tiene su
-# propio estudio de Optuna, para que todos queden bien ajustados y se puedan
-# comparar en la memoria con sus mejores hiperparámetros.
+# Cada método tiene su propio estudio de Optuna para comparar todos los
+# segmentadores con sus mejores hiperparametros
 METODOS = {
     "hsv": _segmentador_hsv,
     "umbral_lab": _segmentador_umbral_lab,
@@ -318,13 +321,14 @@ METODOS = {
 
 
 def constructor(metodo: str):
-    """Función que, dado un intento de Optuna, construye (preprocesado, segmentador refinado)."""
+    """Devuelve la función que monta el preprocesado y el segmentador de cada intento."""
     crear_segmentador = METODOS[metodo]
 
     def construir(trial):
         preprocesado = sugerir_preprocesado(trial)
         segmentador = crear_segmentador(trial)
         segmentador.refiner = sugerir_refinado(trial)
+        # El identificador enlaza las filas del CSV con el intento de Optuna
         segmentador.name = f"{metodo}#{trial.number}"
         return preprocesado, segmentador
 
@@ -346,6 +350,7 @@ def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
     """Pares (fold, imagen) de validación que deben aparecer para cada combinación."""
     folds = load_folds(FOLDS_PATH)
     split = load_split(SPLIT_PATH)
+    # Comprobacion de que cada fold reparte todo dev y deja fuera test
     dev, test = set(split[CLAVE_DEV]), set(split[CLAVE_TEST])
     for fold in folds:
         ids = set(fold[CLAVE_TRAIN]) | set(fold[CLAVE_VAL])
@@ -377,6 +382,7 @@ def comando_optimizar(metodos, intentos, limit, almacen, timeout) -> int:
     if desconocidos:
         raise ValueError(f"Métodos desconocidos: {sorted(desconocidos)}. Disponibles: {list(METODOS)}")
     print(f"Cargando las imágenes de dev{' (limitadas)' if limit else ''}...")
+    # Las mismas imágenes en memoria para los estudios de todos los métodos
     particiones = cargar_particiones(limit)
     resumen = []
     for metodo in metodos:
@@ -408,8 +414,7 @@ def comando_comparar(top, limit, almacen) -> int:
             print(f"aviso: no hay estudio de '{metodo}'; queda fuera de la comparación.")
             continue
         vistos = set()
-        # Se piden de más por si Optuna repitió algún punto: un mismo conjunto de
-        # parámetros solo se compara una vez.
+        # Margen por si Optuna repitió parametros: solo se toma un intento por configuracion
         for intento in mejores_intentos(estudio, top * 3):
             clave = tuple(sorted(intento.params.items()))
             if clave in vistos:
@@ -425,6 +430,7 @@ def comando_comparar(top, limit, almacen) -> int:
         print("No hay intentos completados que comparar. Lanza antes: python main.py optimizar")
         return 1
 
+    # Guardamos cada componente una vez, aunque salga en varias parejas
     preprocesados = list({p.id: p for p, _ in pares}.values())
     segmentadores = list({s.id: s for _, s in pares}.values())
     metricas = metricas_por_defecto()
@@ -434,10 +440,12 @@ def comando_comparar(top, limit, almacen) -> int:
         print("Hay combinaciones fallidas. Consulta params.json.")
         return 1
 
+    # Clasificacion solo si las combinaciones cubren la validacion esperada
     combinaciones = {(p.id, s.id) for p, s in pares}
     orden = clasificaciones_cv(tabla, _validacion_esperada(limit), combinaciones, metricas)
     _imprimir_clasificaciones(orden, " (prueba limitada)" if limit else "", n=len(pares))
 
+    # La primera fila del criterio elegido fija la configuracion que se usará en test
     pre_id, seg_id = orden[CRITERIO_SELECCION].index[0]
     fila = orden[CRITERIO_SELECCION].iloc[0]
     ganador = {
@@ -461,6 +469,7 @@ def comando_comparar(top, limit, almacen) -> int:
 
 def comando_test(almacen, forzar: bool) -> int:
     """Mide una única vez el ganador de `comparar` sobre las imágenes de test."""
+    # Ganador de la comparacion completa, no de las pruebas con --limit
     ruta = RESULTS_DIR / nombre_comparacion(None) / "ganador.json"
     if not ruta.is_file():
         print("No hay ganador: lanza antes python main.py optimizar y python main.py comparar.")
@@ -478,6 +487,7 @@ def comando_test(almacen, forzar: bool) -> int:
     print(f"Ganador: {preprocesado.id} + {segmentador.id} (elegido por {ganador['criterio']})")
 
     tabla = final_test("test", preprocesado, segmentador, metricas_por_defecto())
+    # IoU medio sobre test y F1 global con una sola fila de recuentos por imagen
     iou = tabla.loc[tabla["metric"] == "iou", "value"].tolist()
     objetos = tabla[tabla["metric"] == "object_f1"]
     cifras = cifras_criterio([iou], int(objetos["object_tp"].sum()), int(objetos["object_fp"].sum()),

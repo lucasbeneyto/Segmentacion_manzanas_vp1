@@ -1,34 +1,28 @@
 """Búsqueda de hiperparámetros con Optuna.
 
-Sustituye a las rejillas fijas: en vez de probar una lista cerrada de valores,
-Optuna (muestreador TPE) propone configuraciones y aprende de los resultados
-anteriores qué zonas del espacio merecen más intentos.
+En `main.py` definimos qué parámetros se pueden probar. Aquí lanzamos los
+intentos. En vez de recorrer una rejilla fija, TPE usa los resultados de los
+intentos anteriores para decidir qué combinaciones vale la pena probar.
 
-Piezas:
-    cargar_particiones  carga UNA vez las imágenes de dev, repartidas en los folds
-                        de configs/folds.json (las 20 de test no se tocan nunca).
-    evaluar             evalúa una configuración con validación cruzada y devuelve
-                        las tres cifras del criterio del proyecto: IoU medio entre
-                        folds, F1 de objetos global y su media armónica.
-    optimizar           crea o reanuda un estudio y lanza los intentos.
-    mejores_intentos    los mejores intentos completados de un estudio.
-    reconstruir         vuelve a construir los componentes de un intento.
+Cargamos una vez las imágenes que aparecen en `configs/folds.json` y las
+reutilizamos en todos los intentos. Los folds salen de `dev`; las 20 imágenes
+de `test` quedan reservadas para el final.
 
-Qué se busca (los espacios de búsqueda) se define en `main.py`; aquí solo está
-cómo se busca.
+En cada intento calculamos el IoU medio entre folds, el F1 global de objetos
+y su media armónica. Usamos las mismas cuentas que `clasificaciones_cv`: una
+media de IoU por fold y los TP, FP y FN acumulados con `confusion_objetos`,
+que también usa `ObjectF1`. Después de cada fold, `MedianPruner` compara la
+puntuación parcial con la mediana de otros intentos y puede parar el intento.
 
-Decisiones (ver docs/decisiones.md):
-    - Durante la búsqueda solo se calculan las métricas del criterio, no las 11:
-      triplicarían el tiempo. Los mejores intentos se reevalúan después con
-      `pipeline.cross_validate` y todas las métricas.
-    - Las definiciones coinciden con las de `reporting.clasificaciones_cv`: IoU
-      medio = media de las medias por fold; F1 de objetos global = TP, FP y FN
-      acumulados con `confusion_objetos`, la misma función que usa `ObjectF1`.
-    - Poda: tras cada fold se informa del criterio parcial; `MedianPruner` corta
-      los intentos claramente peores que la mediana.
-    - Los estudios se guardan en SQLite: se pueden interrumpir y reanudar.
-    - Muestreador con semilla fija. La reproducibilidad exacta solo se cumple
-      en ejecuciones sin interrumpir; al reanudar, el muestreador se reinicia.
+Calcular las once métricas en cada intento triplicaría el tiempo. Por eso
+recuperamos solo los mejores intentos completos, reconstruimos sus componentes
+con los parámetros guardados y los volvemos a medir con `pipeline.cross_validate`.
+
+Los estudios se guardan en SQLite y se pueden reanudar. La semilla es fija,
+pero al reanudar se reinicia el muestreador: para repetir la misma secuencia
+de intentos hace falta ejecutar el estudio sin interrupciones.
+
+En `docs/decisiones.md` están los detalles de la búsqueda.
 """
 
 from __future__ import annotations
@@ -55,17 +49,19 @@ Particiones = list[tuple[list[Sample], list[Sample]]]
 Constructor = Callable[[optuna.trial.BaseTrial], tuple[Preprocessor, Segmenter]]
 
 
-# --------------------------------------------------------------- evaluación
+# --------------------------------------------------------------- evaluacion
 
 
 def cargar_particiones(limit: int | None = None) -> Particiones:
-    """(train, val) de cada fold, con las imágenes cargadas una sola vez en memoria.
+    """Devuelve las muestras de `train` y `val` de cada fold.
 
-    Con `limit`, solo las N primeras muestras de cada partición (prueba rápida).
+    Cargamos cada imagen una sola vez. Si se indica `limit`, tomamos solo
+    las primeras muestras de cada lista para hacer una prueba rápida.
     """
     folds = load_folds(FOLDS_PATH)
     recortes = [(f[CLAVE_TRAIN][:limit], f[CLAVE_VAL][:limit]) if limit else (f[CLAVE_TRAIN], f[CLAVE_VAL])
                 for f in folds]
+    # Un índice de muestras para reutilizar las imágenes entre folds e intentos
     ids = sorted({sid for train, val in recortes for sid in train + val})
     muestras = {m.sample_id: m for m in cargar_muestras(ids)}
     return [([muestras[s] for s in train], [muestras[s] for s in val]) for train, val in recortes]
@@ -92,12 +88,12 @@ def evaluar(
     particiones: Particiones,
     al_terminar_fold: Callable[[int, dict[str, float]], None] | None = None,
 ) -> dict[str, float]:
-    """Validación cruzada de una configuración; devuelve las tres cifras del criterio.
+    """Evalúa una configuración en los folds y devuelve IoU, F1 global y su media armónica.
 
-    `al_terminar_fold(i, cifras_parciales)` se llama tras cada fold con el
-    criterio calculado sobre los folds hechos hasta ese momento. Es por donde
-    Optuna decide si podar el intento.
+    Si se pasa `al_terminar_fold`, lo llamamos con el índice del fold y las
+    métricas acumuladas. Con esos datos Optuna decide si sigue el intento.
     """
+    # IoU separado por fold; recuentos de objetos acumulados para el F1 global
     ious_por_fold: list[list[float]] = []
     tp = fp = fn = 0
     for i, (train, val) in enumerate(particiones):
@@ -107,6 +103,7 @@ def evaluar(
             pred = run_single(muestra, preprocesador, ajustado, fold=i).pred_mask
             gt = muestra.gt_mask
             union = (pred | gt).sum()
+            # IoU = interseccion / unión; si ambas máscaras están vacías, IoU = 1
             ious.append(float((pred & gt).sum() / union) if union else 1.0)
             a, b, c, _ = confusion_objetos(pred, gt)
             tp, fp, fn = tp + a, fp + b, fn + c
@@ -124,6 +121,7 @@ def evaluar(
 def _abrir(nombre: str, almacen: Path, semilla: int, crear: bool) -> optuna.Study:
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     warnings.filterwarnings("ignore", category=optuna.exceptions.ExperimentalWarning)
+    # Estudios guardados en SQLite para conservar los intentos entre ejecuciones
     almacen.parent.mkdir(parents=True, exist_ok=True)
     url = f"sqlite:///{almacen}"
     if not crear:
@@ -133,6 +131,7 @@ def _abrir(nombre: str, almacen: Path, semilla: int, crear: bool) -> optuna.Stud
         storage=url,
         load_if_exists=True,
         direction="maximize",
+        # TPE agrupa los parametros que aparecen juntos en los espacios condicionales
         sampler=optuna.samplers.TPESampler(
             seed=semilla, multivariate=True, group=True, n_startup_trials=20
         ),
@@ -153,14 +152,15 @@ def optimizar(
 ) -> optuna.Study:
     """Crea o reanuda el estudio `nombre` hasta tener `n_intentos` intentos terminados.
 
-    Los intentos ya hechos (completados, podados o fallidos) cuentan: relanzar
-    con el mismo `n_intentos` no repite trabajo, y subirlo continúa el estudio.
-    Un intento que lanza una excepción se marca como fallido y no detiene el
-    estudio; su error queda en el atributo "error" del intento.
+    Cuentan los intentos completos, podados y fallidos. Si el estudio ya
+    llegó al total pedido, lo devuelve sin lanzar más intentos.
+    Si una combinación no se puede construir se poda; otros errores de
+    evaluación dejan el intento como fallido. El error queda guardado en `error`.
     """
     if criterio not in CRITERIOS:
         raise ValueError(f"Criterio desconocido {criterio!r}. Opciones: {CRITERIOS}")
     estudio = _abrir(nombre, almacen, semilla, crear=True)
+    # Al reanudar también cuentan los intentos podados y los fallidos
     hechos = len([t for t in estudio.trials if t.state.is_finished()])
     pendientes = n_intentos - hechos
     if pendientes <= 0:
@@ -172,13 +172,15 @@ def optimizar(
         inicio = time.perf_counter()
         try:
             preprocesador, segmentador = construir(trial)
-        except ValueError as error:  # combinación de parámetros no válida para un componente
+        except ValueError as error:
+            # Una combinacion no válida se poda antes de evaluar los folds
             trial.set_user_attr("error", repr(error))
             raise optuna.TrialPruned() from error
         trial.set_user_attr("preprocesador", preprocesador.id)
         trial.set_user_attr("segmentador", segmentador.id)
 
         def informar(fold: int, cifras: dict[str, float]) -> None:
+            # Criterio parcial para la poda, comparado en el mismo paso que otros intentos
             trial.report(cifras[criterio], fold)
             if trial.should_prune():
                 raise optuna.TrialPruned()
@@ -190,6 +192,7 @@ def optimizar(
         except Exception as error:
             trial.set_user_attr("error", repr(error))
             raise
+        # Métricas y tiempo del intento para el resumen y las gráficas
         for clave, valor in cifras.items():
             trial.set_user_attr(clave, valor)
         trial.set_user_attr("segundos", time.perf_counter() - inicio)
@@ -226,5 +229,6 @@ def mejores_intentos(estudio: optuna.Study, n: int) -> list[optuna.trial.FrozenT
 
 
 def reconstruir(construir: Constructor, intento: optuna.trial.FrozenTrial) -> tuple[Preprocessor, Segmenter]:
-    """Los componentes de un intento, construidos de nuevo con sus mismos parámetros."""
+    """Vuelve a crear el preprocesador y el segmentador con los parámetros guardados."""
+    # FixedTrial entrega los valores guardados en vez de pedir otros al muestreador
     return construir(optuna.trial.FixedTrial(intento.params, number=intento.number))

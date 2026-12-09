@@ -53,8 +53,9 @@ class KMeansLab(Segmenter):
         )
 
     def grupos_y_apoyo(self, image: Image) -> tuple[np.ndarray, np.ndarray]:
-        """Devuelve las etiquetas por píxel y la fracción HSV de cada grupo."""
+        """Devuelve el grupo de cada píxel y la parte de cada grupo que marca HSV."""
         colores = cv2.cvtColor(image, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
+        # Muestra para ajustar los centros, sin limitar los píxeles que se etiquetan
         muestras = colores
         if len(colores) > self.max_muestras:
             rng = np.random.default_rng(self.semilla)
@@ -65,11 +66,13 @@ class KMeansLab(Segmenter):
         if k == 1:
             grupos = np.zeros(len(colores), dtype=np.int32)
         else:
+            # Semilla de OpenCV para los centros iniciales, aparte de la del muestreo
             cv2.setRNGSeed(self.semilla)
             criterio = (cv2.TERM_CRITERIA_MAX_ITER | cv2.TERM_CRITERIA_EPS, 30, 0.2)
             _, _, centros = cv2.kmeans(
                 muestras, k, None, criterio, 1, cv2.KMEANS_PP_CENTERS
             )
+            # Centro más cercano de cada píxel, también para los que quedaron fuera de la muestra
             _, indices = cv2.batchDistance(
                 colores, centros, cv2.CV_32F, normType=cv2.NORM_L2SQR, K=1
             )
@@ -78,6 +81,7 @@ class KMeansLab(Segmenter):
         candidatos = self.umbral_hsv.segment(image).ravel()
         total = np.bincount(grupos, minlength=k)
         marcados = np.bincount(grupos[candidatos], minlength=k)
+        # Apoyo HSV = píxeles marcados / píxeles del grupo
         apoyo = np.divide(marcados, total, out=np.zeros(k), where=total > 0)
         return grupos.reshape(image.shape[:2]), apoyo
 

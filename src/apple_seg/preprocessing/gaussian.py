@@ -1,8 +1,8 @@
 """
-Filtro gaussiano: suavizado isotrópico.
+Filtro gaussiano para suavizar la imagen por igual en todas las direcciones.
 
-Atenúa el ruido píxel a píxel, que en la máscara HSV aparece
-como motas sueltas. Riesgo: difumina bordes; manzanas juntas pueden fundirse.
+Reduce el ruido que aparece como motas en la máscara HSV. También puede
+difuminar los bordes y juntar manzanas que están cerca.
 """
 
 from __future__ import annotations

@@ -23,17 +23,17 @@ class Accuracy(Metric):
         )
 
 
-# Precisión
+# Precision
 class Precision(Metric):
     name = "precision"
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
-        # Ambas máscaras vacías.
+        # Ambas máscaras vacías
         if not mascara_predicha.any() and not mascara_original.any():
             return 1.0
 
-        # Solo una máscara vacía.
+        # Solo una máscara vacía
         if not mascara_predicha.any() or not mascara_original.any():
             return 0.0
 
@@ -54,11 +54,11 @@ class Recall(Metric):
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
-        # Ambas máscaras vacías.
+        # Ambas máscaras vacías
         if not mascara_predicha.any() and not mascara_original.any():
             return 1.0
 
-        # Solo una máscara vacía.
+        # Solo una máscara vacía
         if not mascara_predicha.any() or not mascara_original.any():
             return 0.0
 
@@ -86,7 +86,7 @@ class FPR(Metric):
             verdaderos_negativos,
         ) = confusion(mascara_predicha, mascara_original)
 
-        # No hay píxeles de fondo en la máscara original.
+        # No hay píxeles de fondo en la máscara original
         if falsos_positivos + verdaderos_negativos == 0:
             return float("nan")
 
@@ -94,17 +94,17 @@ class FPR(Metric):
         return falsos_positivos / (falsos_positivos + verdaderos_negativos)
 
 
-# Intersección sobre unión
+# Interseccion sobre unión
 class IoU(Metric):
     name = "iou"
 
     def compute(self, mascara_predicha: Mask, mascara_original: Mask) -> float:
 
-        # Ambas máscaras vacías.
+        # Ambas máscaras vacías
         if not mascara_predicha.any() and not mascara_original.any():
             return 1.0
 
-        # Solo una máscara vacía.
+        # Solo una máscara vacía
         if not mascara_predicha.any() or not mascara_original.any():
             return 0.0
 

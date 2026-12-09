@@ -8,7 +8,10 @@ from apple_seg.segmentation.base import MaskRefiner
 
 
 class ReconstruccionHough(MaskRefiner):
-    """Completa círculos detectados que tienen apoyo en la máscara original."""
+    """Completa los círculos de Hough que ya tienen parte del disco en la máscara.
+
+    Solo cuenta la parte visible del disco si el círculo toca el borde.
+    """
 
     def __init__(
         self,
@@ -34,7 +37,7 @@ class ReconstruccionHough(MaskRefiner):
         self.radio_maximo = radio_maximo
 
     def apply(self, mask: Mask) -> Mask:
-        # Detectamos círculos a partir de los bordes de la máscara.
+        # Círculos candidatos a partir de los bordes de la máscara
         imagen = mask.astype(np.uint8) * 255
         circulos = cv2.HoughCircles(
             imagen,
@@ -53,12 +56,13 @@ class ReconstruccionHough(MaskRefiner):
         alto, ancho = mask.shape
         for circulo in circulos[0]:
             centro_x, centro_y, radio = np.round(circulo).astype(int)
+            # Recorte dentro de la imagen para círculos que tocan el borde
             x1, x2 = max(0, centro_x - radio), min(ancho, centro_x + radio + 1)
             y1, y2 = max(0, centro_y - radio), min(alto, centro_y + radio + 1)
             if x1 >= x2 or y1 >= y2:
                 continue
 
-            # Exigimos que al menos el 35 % del círculo visible ya esté segmentado.
+            # Apoyo mínimo: el 35 % del disco visible debe estar en la máscara de entrada
             disco = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
             cv2.circle(disco, (centro_x - x1, centro_y - y1), radio, 1, -1)
             disco = disco.astype(bool)

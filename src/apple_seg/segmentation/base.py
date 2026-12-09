@@ -1,20 +1,16 @@
 """Contrato del bloque de segmentación: las clases padre `Segmenter` y `MaskRefiner`.
 
-REGLA DEL CONTRATO
-    entrada : imagen BGR uint8 (H, W, 3) -- la que devuelve el preprocesador
-    salida  : máscara bool (H, W), True = píxel de manzana
+`segment` recibe la imagen BGR `uint8` del preprocesador y la deja intacta.
+Devuelve una máscara booleana del mismo alto y ancho, con `True` donde hay
+manzana.
 
-Puntos clave para quien implemente un segmentador nuevo:
-    - `segment` NO debe modificar la imagen de entrada.
-    - La máscara devuelta debe tener el mismo (H, W) que la imagen recibida.
-    - Si el método necesita estimar parámetros a partir de datos (umbrales
-      aprendidos de histogramas, centroides de color, ...), se hace en `fit`.
-      El pipeline lo llama con las muestras de `train` YA PREPROCESADAS por el
-      preprocesador de la combinación, sobre una copia nueva del segmentador
-      en cada fold. Los métodos sin ajuste heredan la implementación vacía.
-    - El refinado morfológico se declara aparte (`refiner`, un `MaskRefiner`)
-      para poder medir cuánto aporta, en lugar de esconderlo dentro de cada
-      método.
+Si el método aprende un umbral de un histograma, unos centroides de color u
+otros parámetros, lo hace en `fit`. En cada fold, el pipeline ajusta una
+copia del segmentador con las imágenes de `train` ya preprocesadas. Si no
+hay nada que ajustar, basta con el `fit` de la clase base.
+
+Pasamos el refinado por separado como `refiner` (`MaskRefiner`). Así podemos
+medir cuánto cambia el resultado al añadirlo.
 """
 
 from __future__ import annotations
@@ -34,13 +30,13 @@ def _id_por_defecto(obj: Any) -> str:
 
 
 class MaskRefiner(ABC):
-    """CLASE PADRE del refinado de máscaras.
+    """Clase base de los refinadores de máscaras.
 
-    Contrato: máscara bool (H, W) -> máscara bool (H, W), misma forma.
-    Subclases: implementar únicamente `apply`.
+    Cada refinador implementa `apply` y devuelve una máscara booleana del
+    mismo tamaño que la de entrada.
 
-    Se pasa al segmentador como `refiner`. Si hacen falta varios pasos de
-    refinado, se escribe un refinador que los haga todos.
+    Se pasa al segmentador como `refiner`. Para combinar varios pasos se
+    puede usar `RefinerChain`.
 
     Args:
         name: Identificador para tablas. Si se omite, se genera a partir de la
@@ -49,7 +45,7 @@ class MaskRefiner(ABC):
     """
 
     # `name` puede fijarse en la clase (nombre por defecto de todas sus
-    # instancias) o pasarse al constructor (solo esa instancia).
+    # instancias) o pasarse al constructor (solo esa instancia)
     name: str | None = None
 
     def __init__(self, name: str | None = None, **params: Any) -> None:
@@ -80,8 +76,8 @@ class MaskRefiner(ABC):
 class RefinerChain(MaskRefiner):
     """Secuencia de refinadores aplicada en orden; es a su vez un `MaskRefiner`.
 
-    Gemela de `preprocessing.Chain`: permite que los experimentos combinen
-    refinadores independientes y que el segmentador los reciba como uno solo.
+    El segmentador recibe la cadena como un solo refinador. Cada paso recibe
+    la máscara que devuelve el anterior.
 
         RefinerChain([CierreMascara(ksize=7), AperturaMascara(ksize=5),
                       FiltroArea(area_minima=200)], name="cierre_apertura_area")
@@ -121,10 +117,10 @@ class RefinerChain(MaskRefiner):
         return "; ".join(paso.id for paso in self.steps)
 
 class Segmenter(ABC):
-    """CLASE PADRE del bloque de segmentación.
+    """Clase base de los segmentadores.
 
-    Subclases: implementar `segment`; opcionalmente sobrescribir `fit` y
-    declarar `requires_fit = True`.
+    Cada método implementa `segment`. Si aprende algún parámetro de las
+    imágenes de ajuste, también implementa `fit` y activa `requires_fit`.
 
     Args:
         refiner: Refinador de máscara opcional aplicado tras `segment`.
@@ -136,7 +132,7 @@ class Segmenter(ABC):
     """
 
     # `name` puede fijarse en la clase (nombre por defecto de todas sus
-    # instancias) o pasarse al constructor (solo esa instancia).
+    # instancias) o pasarse al constructor (solo esa instancia)
     name: str | None = None
     requires_fit: bool = False
 
@@ -154,7 +150,7 @@ class Segmenter(ABC):
         """Devuelve la máscara binaria de manzanas para la imagen dada."""
 
     def fit(self, samples: Iterable[Sample]) -> "Segmenter":
-        """Ajusta parámetros sobre muestras de entrenamiento. Por defecto, no-op."""
+        """Marca el segmentador como ajustado. La clase base no calcula parámetros."""
         self.is_fitted = True
         return self
 

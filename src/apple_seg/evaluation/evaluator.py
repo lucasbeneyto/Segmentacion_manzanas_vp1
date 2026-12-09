@@ -1,13 +1,10 @@
-"""Orquestador del bloque de evaluación: `Evaluator`.
+"""Cálculo y resumen de métricas para las predicciones.
 
-Recibe predicciones y métricas y produce la TABLA LARGA de resultados, que es
-el formato canónico de salida del proyecto:
+El evaluador guarda una fila por predicción y métrica:
 
     sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s
 
-Todo lo demás (tablas resumen, ranking, gráficos) se deriva de esa tabla en el
-bloque de reporting. Mantener un único formato intermedio evita que cada
-persona del equipo invente el suyo.
+Las tablas resumen, las clasificaciones y los gráficos parten de estas filas.
 """
 
 import numpy as np
@@ -22,26 +19,25 @@ class Evaluator:
     def __init__(self, metricas: list[Metric]):
         self.metricas = metricas
 
-    # Evaluamos una predicción.
-    # Evaluamos una predicción.
     def evaluate_one(self, prediccion: Prediction, muestra: Sample) -> list[dict]:
+        """Devuelve las métricas definidas para la muestra, o una lista vacía sin referencia."""
         mascara_original = muestra.gt_mask
         mascara_predicha = prediccion.pred_mask
         resultados = []
         recuentos = {}
 
-        # No existe máscara original.
+        # Sin máscara original no hay referencia para evaluar
         if mascara_original is None:
             return resultados
 
-        # Calculamos todas las métricas.
         for metrica in self.metricas:
             valor = metrica(mascara_predicha, mascara_original)
 
-            # Excluimos los resultados no válidos.
+            # Sin fila para métricas no definidas en la imagen, como Hausdorff sin contorno
             if np.isnan(valor):
                 continue
 
+            # Una fila por métrica con los identificadores de muestra y configuracion
             resultado = {
                 "sample_id": prediccion.sample_id,
                 "preprocessor_id": prediccion.preprocessor_id,
@@ -51,7 +47,8 @@ class Evaluator:
                 "runtime_s": prediccion.runtime_s,
             }
 
-            # Guardamos los aciertos y errores por objetos.
+            # Los mismos TP, FP y FN se guardan en las filas de precision, recall y F1
+            # para calcular después los valores globales
             if metrica.id in METRICAS_OBJETOS:
                 if not recuentos:
                     (
@@ -73,7 +70,6 @@ class Evaluator:
 
         return resultados
 
-    # Evaluamos todas las predicciones.
     def evaluate(
         self, predicciones: list[Prediction], muestras: dict[str, Sample]
     ) -> list[dict]:
@@ -85,13 +81,13 @@ class Evaluator:
 
         return resultados
 
-    # Resumimos los resultados de cada combinación.
     def summarize(self, resultados: list[dict]) -> list[dict]:
+        """Resume cada métrica por combinación y añade los valores globales de objetos."""
         grupos = {}
         resumen = []
         metricas = {metrica.id: metrica for metrica in self.metricas}
 
-        # Agrupamos por preprocesador, segmentador y métrica.
+        # Agrupacion por preprocesador, segmentador y métrica
         for resultado in resultados:
             combinacion = (
                 resultado["preprocessor_id"],
@@ -107,7 +103,7 @@ class Evaluator:
         for (preprocesador, segmentador, nombre_metrica), grupo in grupos.items():
             valores = [resultado["value"] for resultado in grupo]
 
-            # Comprobamos si es mejor un valor mayor o menor.
+            # En métricas de error o distancia, un valor menor es mejor
             if metricas[nombre_metrica].higher_is_better:
                 mejor = max(valores)
                 peor = min(valores)
@@ -126,7 +122,8 @@ class Evaluator:
                 "worst": peor,
             }
 
-            # Calculamos las métricas globales por objetos.
+            # Valor global a partir de TP, FP y FN sumados sobre todas las imágenes,
+            # distinto de la media por imagen guardada arriba
             if nombre_metrica in METRICAS_OBJETOS:
                 verdaderos_positivos = sum(fila["object_tp"] for fila in grupo)
                 falsos_positivos = sum(fila["object_fp"] for fila in grupo)
@@ -147,7 +144,7 @@ class Evaluator:
                     numerador = 2 * verdaderos_positivos
                     denominador = numerador + falsos_positivos + falsos_negativos
 
-                # Evitamos dividir entre cero.
+                # Si el denominador es 0: 1 cuando no hay objetos ni errores, 0 en otro caso
                 if denominador == 0:
                     valor_global = float(falsos_positivos + falsos_negativos == 0)
                 else:
