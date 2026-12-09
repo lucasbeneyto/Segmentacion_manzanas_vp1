@@ -65,10 +65,34 @@
     \vspace{0.5cm}
     {\Large mediante visión por computador clásica\par}
     \vspace{2cm}
-    {\large Autor/es del equipo\par}
+    {\large David Martínez Gómez\par}
+    {\small\texttt{dmg131@alu.ua.es}\par}
+    \vspace{0.4cm}
+    {\large Lucas Beneyto Sánchez-Saráchaga\par}
+    {\small\texttt{lbs62@alu.ua.es}\par}
+    \vspace{0.4cm}
+    {\large Carlos Vidal Rodriguez\par}
+    {\small\texttt{cvr33@alu.ua.es}\par}
+    \begin{abstract}
+Este trabajo aborda la segmentación de manzanas en imágenes de árboles frutales
+mediante técnicas clásicas de visión por computador, sin recurrir a aprendizaje
+profundo. A partir de un conjunto de 100 imágenes anotadas, se realiza primero un
+análisis exploratorio que identifica el canal $b^*$ del espacio Lab como el más
+discriminante entre fruto y fondo. Sobre esa base se construye un sistema modular
+en tres etapas --preprocesado, segmentación y refinado-- que integra ocho
+segmentadores, entre ellos un canal cromático diseñado a medida para realzar el
+fruto amarillo-anaranjado frente al follaje. La configuración de cada método se
+ajusta mediante una búsqueda conjunta de hiperparámetros con Optuna, evaluada por
+validación cruzada y seleccionada según la media armónica de IoU y F1 de objetos.
+El canal cromático a medida resulta ganador (IoU de 0,44 y F1 de objetos de 0,64
+en el test interno) y supera a los métodos de referencia. Una evaluación adicional
+sobre un conjunto de test externo evidencia, no obstante, la dependencia del
+enfoque respecto a las condiciones de captura y a la variedad del fruto.
+\end{abstract}
     \vfill
     {\large Memoria descriptiva\par}
     {\large Diciembre de 2026\par}
+    
 \end{titlepage}
 
 %------------------------------- Índice ---------------------------------------
@@ -93,24 +117,26 @@ su posición, tamaño y superficie visible.
 El problema de trabajar en un entorno agrícola es que las condiciones
 de captura no son constantes. La iluminación puede variar entre
 distintas imágenes e incluso dentro de una misma imagen, dependiendo
-de la incidencia de la luz sobre el árbol y de las sombras proyectadas
+de la incidencia de la luz sobre el árbol o de las sombras proyectadas
 por el follaje. A esto se añade la presencia de ramas, hojas y otros
 elementos del fondo que pueden compartir características cromáticas
 con las manzanas. Tampoco todos los frutos presentan el mismo tamaño,
 forma o grado de visibilidad, por lo que establecer unas condiciones
 de detección válidas para todas las imágenes no resulta inmediato.
 
-En una aplicación orientada a la recolección, interesa tanto localizar
-el \textbf{mayor número posible} de frutos como \textbf{delimitar 
-correctamente su superficie}. Un método que segmenta con precisión 
-las manzanas de mayor
-tamaño, pero no detecta las más pequeñas, puede presentar buenos
-resultados en términos de superficie segmentada y, sin embargo, ser
-poco adecuado para esta aplicación. Del mismo modo, detectar un gran
-número de frutos no garantiza que las regiones obtenidas se
-correspondan correctamente con su forma real. Esta distinción entre
-detección y segmentación condiciona tanto el diseño del sistema como
-la forma en que se evalúan posteriormente sus resultados.
+Efectivamente, son diversas las complicaciones que plantea este reto.
+No obstante, resolverlas y conseguir un buen sistema de reconocimiento
+tendría un impacto notable. Automatizar la localización del fruto
+permitiría aliviar una tarea manual, costosa y estacional, muy
+dependiente de una mano de obra cada vez más escasa, y hacer la
+recolección más rápida y homogénea. Además, un sistema capaz de
+identificar y delimitar con precisión las manzanas no solo resultaría
+útil para la recogida: abriría la puerta a otras aplicaciones de la
+agricultura de precisión, como la estimación de la cosecha, el
+seguimiento del estado del cultivo o la planificación de los recursos
+de la explotación. Por todo ello, afrontar estas dificultades no es un
+objetivo aislado, sino el primer paso para dotar a una máquina de una
+percepción del fruto comparable a la de una persona.
 
 
 \subsection{Objetivos}
@@ -144,7 +170,7 @@ estos resultados, estudiando también su coste computacional y su
 comportamiento sobre imágenes que no han intervenido en el proceso
 de ajuste de hiperparámetros.
 
-
+\newpage
 \subsection{Alcance y restricciones}
 
 El trabajo se desarrolla mediante técnicas clásicas de visión por
@@ -156,25 +182,14 @@ las operaciones aplicadas sobre la imagen. Los métodos tradicionales
 ofrecen la posibilidad de construir soluciones cuyo comportamiento
 puede interpretarse a partir de propiedades como el color, la
 intensidad o la geometría de las regiones, sin necesidad de entrenar
-modelos con un gran número de parámetros. También interesa estudiar
-su coste computacional, dado que una posible aplicación en un sistema
-de recolección requiere procesar las imágenes en un tiempo razonable.
+modelos con un gran número de parámetros. 
 
 En cuanto a los recursos disponibles, se dispone de un conjunto de
 100 imágenes y sus correspondientes máscaras binarias. El número
 de muestras limita la cantidad de situaciones que pueden contemplarse
 durante la experimentación y obliga a establecer una separación
 entre las imágenes utilizadas para ajustar los métodos y aquellas
-reservadas para su evaluación final. Por otro lado, las máscaras
-identifican los píxeles pertenecientes a las manzanas, pero no
-distinguen individualmente cada fruto. Esto significa que dos
-manzanas en contacto pueden aparecer representadas como una única
-región, circunstancia que debe tenerse en cuenta al interpretar
-las métricas de detección.
-
-Existen también restricciones relativas a las bibliotecas y funciones
-que pueden utilizarse durante la implementación, de acuerdo con las
-condiciones establecidas en la asignatura.
+reservadas para su evaluación final.
 
 Finalmente, el alcance del proyecto se limita a la obtención de
 máscaras de segmentación a partir de imágenes bidimensionales.
@@ -188,7 +203,7 @@ proceso físico de recogida.
 
 Lo primero que se realizó para enfocar el problema fue el \textbf{notebook experimental} de exploración, con la idea de definir los
 experimentos posteriores con evidencia en lugar de con suposiciones. Esta sección expone precisamente lo que se realiza en los primeros apartados de dicho notebook
-y, sobre todo, extrae y presenta las \textbf{conclusiones fundamentales} que de ahí se obtienen, porque son determinantes para entender las decisiones de las
+y, sobre todo, extrae y presenta las conclusiones fundamentales que de ahí se obtienen, porque son determinantes para entender las decisiones de las
 etapas siguientes (preprocesado, segmentación y refinado).
 
 Toda la exploración se hizo sobre las \textbf{80 imágenes de \emph{dev}}; las 20 de \emph{test} no se cargan en ningún momento, para evitar fuga de información. El
@@ -200,10 +215,10 @@ El conjunto consta de 100 imágenes de 720$\times$1280~px, repartidas en \emph{d
 binarias (solo valores 0 y 255): marcan qué píxeles son manzana, pero no distinguen unas manzanas de otras. En consecuencia, dos manzanas en contacto
 forman una única componente conexa, y las métricas por objetos deben derivar las manzanas de esas componentes.
 
-En total hay 4137 manzanas anotadas, con una media de \textbf{52 por imagen} (entre 2 y 107). Sin embargo, el fruto ocupa una fracción muy pequeña de la
+En total, las 80 imágenes de \emph{dev} contienen 4137 manzanas anotadas, con una media de \textbf{52 por imagen} (entre 2 y 107). Sin embargo, el fruto ocupa una fracción muy pequeña de la
 imagen: un \textbf{3,9\,\% de los píxeles de media}, con un rango del 0,2\,\% al 10\,\% (figura~\ref{fig:fraccion}). Esto tiene una consecuencia metodológica
 directa: la \emph{accuracy} no mide nada útil, porque un método que no detectara ninguna manzana acertaría ya el $\sim$96\,\% de los píxeles. Por eso el proyecto
-evalúa con IoU y F1 de objetos, no con \emph{accuracy}, aunque esto se ecplicará en detalle más adelante.
+evalúa con IoU y F1 de objetos, no con \emph{accuracy}, aunque esto se explicará en detalle más adelante.
 
 \begin{figure}[ht]
     \centering
@@ -217,7 +232,7 @@ evalúa con IoU y F1 de objetos, no con \emph{accuracy}, aunque esto se ecplicar
 
 El siguiente punto que se exploró, y se expone como tal en el notebook experimental, es las anotaciones/máscaras del dataset. Esto reveló que
 hay dos dificultades presentes que condicionan además todo el diseño posterior:
-
+\\
 \begin{itemize}
     \item \textbf{La densidad de fruto varía mucho a lo largo del recorrido} (figura~\ref{fig:fraccion}): los primeros tramos recogen árboles cargados
     (6--10\,\% de manzana) y el final, árboles jóvenes con muy poco fruto ($<1$\,\%). Es esperable que el IoU empeore en ese tramo, porque con poca
@@ -229,7 +244,7 @@ hay dos dificultades presentes que condicionan además todo el diseño posterior
 
 \subsection{Distribución de color: fruto frente a fondo}
 
-Antes de entrar en los resultados conviene justificar por qué se realizó el estudio sobre los espacios de color \textbf{HSV} y \textbf{Lab} (algo que en el
+Antes de entrar en los resultados de esta sección (donde se exploró sobre la distribución de color de las imágenes) conviene justificar por qué se realizó el estudio sobre los espacios de color \textbf{HSV} y \textbf{Lab} (algo que en el
 notebook se da por supuesto). La razón es que ambos, por definición del propio espacio, \textbf{separan el color de la iluminación}: HSV aísla el tono
 y la saturación (H, S) del brillo (V), y Lab aísla los dos ejes cromáticos (a*, b*) de la luminosidad (L). Frente al espacio BGR de la cámara, donde la
 cantidad de luz está mezclada en los tres canales, el tener el color separado de la luminosidad hace que un umbral que segmente por color soporte mucho mejor las sombras 
@@ -258,7 +273,7 @@ Los resultados principales fueron:
 
 \begin{itemize}
     \item \textbf{El tono (H) separa, pero con poco margen}: la mediana de la manzana es 30 y la del fondo 39. El barrido de la ``caja'' HSV muestra un pico
-    de IoU muy agudo en $h_{\max}=32$, de modo que \textbf{$h_{\max}$ es el parámetro más delicado} del sistema. La saturación y el brillo ayudan (la
+    de IoU muy agudo en $h_{\max}=32$, de modo que $h_{\max}$ es el parámetro más delicado del sistema. La saturación y el brillo ayudan (la
     manzana está más saturada, 190 frente a 149, y más iluminada, 200 frente a 117), pero se solapan bastante. La mejor caja HSV posible en \emph{dev}
     ($H\le 32$, $S\ge 136$, $V\ge 160$) alcanza un IoU global de 0,384. \item \textbf{a* no separa las manzanas}: al ser amarillo-verdosas y no rojas,
     la mediana de a* es 112 en manzana y 114 en fondo (distribuciones casi montadas). El mejor umbral fijo da un IoU de apenas 0,05. Esto anticipa que
@@ -270,6 +285,15 @@ Los resultados principales fueron:
 
 El hallazgo más relevante de esta sección es que \textbf{un solo umbral sobre b* iguala a la caja HSV completa}, lo que convierte al canal b* en la base natural de
 los segmentadores por umbral.
+
+Conviene aclarar por qué esta sección habla constantemente de
+\emph{umbrales}. Más adelante, al presentar los segmentadores, se
+detallará cada método; pero, en esencia, las técnicas clásicas de
+segmentación por color se reducen a encontrar un umbral que asigne una
+clase a cada píxel según si el valor de un canal queda por encima o por
+debajo de dicho umbral o, de forma equivalente, dentro de un rango de
+valores. Por eso, buscar qué canal separa mejor el fruto del fondo es
+precisamente buscar dónde situar ese corte.
 
 \subsection{Tamaño y número de manzanas}
 
@@ -307,13 +331,13 @@ tanto, conviene tener presentes desde aquí:
 
 \subsection{Arquitectura del sistema}
 
-El sistema recibe una imagen en color y produce una máscara binaria del mismo tamaño. Cada píxel de la máscara indica si pertenece a una manzana. La implementación está hecha en Python con OpenCV y NumPy. Las imágenes se representan en BGR con 8 bits por canal, y cada segmentador realiza internamente la conversión al espacio de color que necesita.
+El sistema creado funciona de tal forma que se recibe una imagen en color y se produce una máscara binaria del mismo tamaño donde cada píxel indica si pertenece a una manzana. La implementación está hecha en Python con OpenCV y NumPy. Las imágenes se representan en BGR con 8 bits por canal, y cada segmentador realiza internamente la conversión al espacio de color que necesita.
 
-El flujo se divide en preprocesado, segmentación y refinado. El preprocesador transforma la imagen, el segmentador estima la máscara inicial y el refinado opcional actúa sobre esa máscara. A continuación, el evaluador compara la predicción con la referencia. La separación de las etapas permite cambiar un componente manteniendo los demás y usar la imagen original como referencia. Las máscaras de referencia intervienen en la evaluación y en el ajuste de los métodos que lo requieren sobre las imágenes de desarrollo. Durante la predicción, el sistema recibe únicamente la imagen.
+El flujo principal desarrollado consta de tres fases: preprocesado, segmentación y refinado. El preprocesador transforma la imagen, el segmentador estima la máscara inicial y el refinado opcional actúa sobre esa máscara. La salida de este pipeline de tres fases va a su vez ligado a el evaluador, quien se encarga de comparar la predicción con la referencia. La separación de las etapas permite cambiar un componente manteniendo los demás y usar la imagen original como referencia. Las máscaras de referencia intervienen en la evaluación y en el ajuste de los métodos que lo requieren sobre las imágenes de desarrollo. 
 
 \subsection{Preprocesado}
 
-El conjunto incluye imágenes con sombras, reflejos y follaje con textura. Se consideraron las siguientes transformaciones, además de la opción de conservar la imagen original.
+En base a los resultados obtenidos en el notebook experimental se han desarrollado las siguientes transformaciones de preprocesado, además de la opción de conservar la imagen original.
 
 \begin{itemize}
     \item \textbf{Filtros gaussiano y bilateral.} El gaussiano atenúa variaciones locales mediante una media ponderada por la distancia. El bilateral incorpora también la similitud de color para suavizar cambios pequeños mientras conserva mejor las transiciones entre fruto y fondo.
@@ -326,11 +350,15 @@ El preprocesador devuelve una imagen en BGR de las mismas dimensiones. Los umbra
 
 \subsection{Segmentación}
 
-Los métodos directos clasifican cada píxel a partir de sus valores de color. En Lab, el \textbf{umbral fijo} aplica el mismo corte a todas las imágenes de una configuración. \textbf{Otsu} calcula un corte para cada imagen maximizando la varianza entre las dos clases del histograma. Ambos métodos pueden operar en $a^*$, que describe el eje verde--rojo, o en $b^*$, que describe el eje azul--amarillo. La polaridad determina qué lado del corte se considera fruto. El \textbf{umbral en HSV} selecciona los píxeles cuyo tono, saturación y valor están dentro de los rangos configurados. Se puede añadir un segundo intervalo de tono para cubrir el rojo a ambos lados del extremo de la escala.
+Como se adelantó en el análisis del conjunto de datos, conviene detallar ahora cómo segmentan la imagen los métodos clásicos de visión empleados. Todos comparten una misma idea: decidir, para cada píxel, si pertenece al fruto comparando el valor de uno o varios canales de color con un \emph{umbral}, es decir, clasificándolo según quede por encima, por debajo o dentro de un rango de valores. Lo que distingue a unos métodos de otros es cómo se fija ese umbral y sobre qué información se decide: algunos aplican un corte único a todas las imágenes, otros lo calculan para cada imagen y otros agrupan antes los píxeles por similitud de color. Todos operan sobre los espacios HSV o Lab que, como se vio, separan el color de la iluminación.
 
-Los métodos siguientes reutilizan la máscara HSV como indicio de dónde puede haber fruto y aplican un criterio distinto para determinar la región final.
+Se implementaron ocho segmentadores. Los más directos umbralizan un canal de color; los basados en regiones agrupan píxeles y, varios de ellos, parten además de la máscara HSV como indicio inicial de las zonas candidatas a fruto.
 
 \begin{itemize}
+    \item \textbf{Umbral fijo en Lab.} Aplica un mismo corte a todas las imágenes de la configuración, sobre el canal $a^*$ (eje verde--rojo) o $b^*$ (eje azul--amarillo). La polaridad determina qué lado del corte se considera fruto.
+    \item \textbf{Otsu en Lab.} Calcula un corte independiente para cada imagen, maximizando la varianza entre las dos clases del histograma del canal elegido ($a^*$ o $b^*$). Se adapta a cada imagen, pero necesita que el histograma presente dos modas separadas.
+    \item \textbf{Umbral en HSV.} Conserva los píxeles cuyo tono, saturación y valor están dentro de los rangos configurados. Admite un segundo intervalo de tono para cubrir el rojo, que aparece a ambos extremos de la escala de H.
+    \item \textbf{Canal cromático a medida.} Umbraliza una señal escalar construida a propósito para separar el fruto amarillo-anaranjado del follaje. Es la contribución propia del trabajo y, por su relevancia, se detalla en la sección~\ref{sub:cromatico}.
     \item \textbf{$K$-means en Lab.} Estima $K$ centroides de color por imagen a partir de una muestra reproducible de hasta $10\,000$ píxeles. Después asigna cada píxel al centroide más próximo. Se conserva un grupo completo cuando la fracción de sus píxeles marcados por HSV alcanza el apoyo mínimo.
     \item \textbf{Crecimiento de regiones.} Los píxeles seleccionados por HSV son las semillas. La región crece hacia sus cuatro vecinos cuando la distancia euclídea entre sus colores en Lab no supera la tolerancia. La similitud se comprueba entre vecinos, de modo que una sucesión de pequeños cambios puede llevar el crecimiento hasta el fondo.
     \item \textbf{Watershed con marcadores.} Se calcula la distancia al fondo dentro de la máscara HSV. Los píxeles que alcanzan una fracción de la distancia máxima de su componente forman los núcleos que sirven como marcadores. Watershed usa esos marcadores y la imagen en color para delimitar regiones. La máscara conserva los píxeles candidatos asignados a un núcleo de fruto. Las etiquetas permiten inspeccionar si se han separado frutos en contacto.
@@ -338,22 +366,32 @@ Los métodos siguientes reutilizan la máscara HSV como indicio de dónde puede 
 \end{itemize}
 
 \subsection{Canal cromático a medida}
+\label{sub:cromatico}
 
-Para distinguir frutos amarillo-anaranjados del follaje se construyeron dos señales escalares. La primera combina el canal azul--amarillo de Lab con una penalización por exceso de verde. La segunda mide cuánto superan simultáneamente el rojo y el verde al azul.
+De todos los segmentadores anteriores, el canal cromático a medida es la contribución propia del trabajo, por lo que se desarrolla aquí. Partiendo de que el canal $b^*$ ya separaba bien fruto y fondo en la exploración, se construyeron dos señales escalares pensadas para realzar el fruto amarillo-anaranjado frente al verde del follaje:
 \[
     s_1 = b^*_{8} - \alpha \max(2G-R-B,\,0),
     \qquad
     s_2 = \min(R,G)-B.
 \]
-Aquí $b^*_{8}$ es el canal $b^*$ codificado por OpenCV en 8 bits y $\alpha$ controla el peso de la penalización. En ambos casos se considera fruto un píxel cuya señal alcanza el umbral aprendido.
+Aquí $b^*_{8}$ es el canal $b^*$ codificado por OpenCV en 8 bits y $\alpha$ pondera la penalización por exceso de verde. En ambos casos se considera fruto el píxel cuya señal alcanza el umbral aprendido.
 
-Para cada señal, el umbral se ajusta acumulando histogramas de fruto y fondo en las imágenes de ajuste del pliegue. Se elige el corte que maximiza el IoU global de píxeles en esas imágenes. El corte obtenido se aplica a las imágenes de validación del pliegue.
+A diferencia de un umbral fijado a mano, ese corte se aprende de los datos: para cada señal se acumulan los histogramas de fruto y fondo de las imágenes de ajuste del pliegue y se toma el valor que maximiza el IoU global de píxeles; el corte resultante se aplica después a las imágenes de validación.
 
 \subsection{Refinado morfológico y filtrado por forma}
 
-La cadena de refinado de la búsqueda principal permite activar, en este orden, apertura, filtrado por área, cierre y filtrado por forma. La apertura elimina detalles estrechos y el filtro de área descarta componentes conexos demasiado pequeños. Se aplican antes del cierre para reducir el riesgo de unir motas de fondo. El cierre puede cubrir huecos pequeños y unir fragmentos cercanos. Por último, el filtro de forma conserva componentes que cumplen los límites de relación de aspecto y circularidad, calculada como $4\pi A/P^2$, donde $A$ es el área en píxeles y $P$ el perímetro.
+Un refinador, o posprocesado, no actúa sobre la imagen sino sobre la \emph{máscara binaria} que produce el segmentador. Su objetivo es limpiar esa máscara —eliminar falsas alarmas, cerrar huecos y descartar regiones con un tamaño o una forma incompatibles con una manzana— sin volver a decidir por color. Varios refinadores pueden encadenarse, de modo que cada uno actúa en orden sobre el resultado del anterior. La elección de las técnicas concretas se apoyó tanto en lo observado en el notebook experimental (la escala mínima del fruto y las falsas alarmas del fondo, analizadas en el apartado~2) como en la bibliografía consultada.% TODO: añadir \cite a las referencias correspondientes.
 
-También se implementaron dos refinadores exploratorios. La transformada circular de Hough completa discos con suficiente respaldo en la máscara inicial. La separación por Watershed sobre la transformada de distancia intenta dividir componentes ya formados. Estos refinadores se estudiaron por separado y quedaron fuera de la búsqueda principal.
+La cadena de refinado de la búsqueda principal permite activar, en este orden, los siguientes pasos:
+
+\begin{itemize}
+    \item \textbf{Apertura de la máscara.} Erosión seguida de dilatación. Elimina detalles estrechos y motas aisladas sin alterar apenas las regiones grandes.
+    \item \textbf{Filtrado por área.} Descarta los componentes conexos cuyo tamaño queda por debajo de un mínimo, fijado de acuerdo con la escala del fruto observada en la exploración. Se aplica antes del cierre para no consolidar motas de fondo.
+    \item \textbf{Cierre de la máscara.} Dilatación seguida de erosión. Cubre huecos pequeños dentro del fruto y une fragmentos cercanos de una misma manzana.
+    \item \textbf{Filtrado por forma.} Conserva los componentes que cumplen los límites de relación de aspecto y de circularidad, calculada como $4\pi A/P^2$, donde $A$ es el área en píxeles y $P$ el perímetro.
+\end{itemize}
+
+Además, se implementaron dos refinadores exploratorios: la \textbf{reconstrucción mediante la transformada circular de Hough}, que completa discos con suficiente respaldo en la máscara inicial, y la \textbf{separación por Watershed sobre la transformada de distancia}, que intenta dividir un componente que agrupa varias manzanas en contacto. Ambos se estudiaron por separado por su interés, pero quedaron fuera de la búsqueda principal al no aportar una mejora clara.
 
 %==============================================================================
 \section{Protocolo experimental}
@@ -364,24 +402,22 @@ El rendimiento de los métodos de segmentación depende en gran medida
 de los parámetros utilizados. Si estos se seleccionan y se evalúan
 sobre las mismas imágenes, existe el riesgo de obtener una configuración
 demasiado adaptada al conjunto de datos disponible. Para estudiar su
-comportamiento ante imágenes nuevas, se establece una separación entre
+comportamiento ante imágenes nuevas, se estableció una separación entre
 las imágenes destinadas al desarrollo y aquellas reservadas para
 la evaluación final.
 
-De las 100 imágenes disponibles, 80 se destinan al desarrollo
+De las 100 imágenes disponibles, 80 se destinaron al desarrollo
 (\textit{dev}) y las 20 restantes al conjunto de prueba interno
-(\textit{test}). Dado que las imágenes proceden de una misma secuencia
-de vídeo, dos fotogramas consecutivos pueden contener prácticamente
-los mismos frutos. Una distribución aleatoria podría provocar que
+(\textit{test}). Pero hay que tener en cuenta un problema: una distribución aleatoria podría provocar que
 observaciones muy similares apareciesen en ambos conjuntos y
 favorecer artificialmente los resultados. Para reducir este problema,
-la partición se realiza mediante bloques de cinco fotogramas
+la partición se realizó mediante bloques de cinco fotogramas
 consecutivos, utilizando una semilla fija que garantiza la
 reproducibilidad del reparto.
 
-Sobre las 80 imágenes de desarrollo se aplica una validación cruzada
+Sobre las 80 imágenes de desarrollo se aplicó una validación cruzada
 de cuatro particiones (\textit{4-fold cross-validation}). Estas
-imágenes se distribuyen en cuatro grupos de 20, reservando en cada
+imágenes se distribuyeron en cuatro grupos de 20, reservando en cada
 iteración uno de ellos para la validación y utilizando los tres
 restantes para ajustar aquellos métodos que lo requieren. La
 Tabla \ref{tab:particion} representa cómo se alternan los grupos
@@ -414,10 +450,10 @@ estabilidad de los resultados entre distintas particiones. Todos
 los métodos utilizan los mismos folds, por lo que pueden compararse
 bajo las mismas condiciones.
 
-Las 20 imágenes de test quedan fuera de la búsqueda definitiva de
+Las 20 imágenes de test quedaron fuera de la búsqueda definitiva de
 hiperparámetros. Una vez seleccionada la configuración ganadora,
-los componentes que requieren ajuste se ajustan sobre las 80 imágenes
-de desarrollo y se realiza la evaluación final.
+los componentes que requieren ajuste se ajustaron sobre las 80 imágenes
+de desarrollo y se realizó la evaluación final.
 
 
 \subsection{Búsqueda de hiperparámetros}
@@ -451,7 +487,7 @@ El análisis exploratorio sirve como punto de partida para determinar
 qué valores resulta razonable probar. Las distribuciones cromáticas
 permiten acotar los umbrales de segmentación, mientras que el tamaño
 y la forma de los frutos proporcionan una referencia para establecer
-los parámetros de refinado. Por ejemplo, se consideran elementos
+los parámetros de refinado. Por ejemplo, se consideraron elementos
 estructurantes de distintos tamaños y filtros de área con valores
 comprendidos entre 0 y 600 píxeles.
 
@@ -468,17 +504,17 @@ realizar una búsqueda exhaustiva.
 
 \subsubsection*{Optimización mediante Optuna}
 
-Para realizar la búsqueda se utiliza Optuna, una biblioteca de
+Para realizar la búsqueda se utilizó Optuna, una biblioteca de
 optimización de hiperparámetros que permite aprovechar los resultados
 de las configuraciones ya evaluadas para orientar las siguientes
-evaluaciones. En concreto, se emplea el algoritmo TPE
+evaluaciones. En concreto, se empleó el algoritmo TPE
 (\textit{Tree-structured Parzen Estimator}), que estudia qué valores
 se encuentran asociados a configuraciones con mejor rendimiento.
 
-Se realiza un estudio independiente para cada uno de los ocho
+Se realizó un estudio independiente para cada uno de los ocho
 métodos de segmentación, con 600 intentos por método, lo que supone
-un total de 4800 intentos. Cada intento propone una configuración
-completa del sistema que se evalúa mediante validación cruzada.
+un total de 4\,800 intentos. Cada intento proponía una configuración
+completa del sistema (preprocesado - segmentador fijo - refinado) que se evaluaba mediante validación cruzada.
 
 Los hiperparámetros propuestos se mantienen durante los cuatro
 folds, aunque determinados métodos calculan sus propios parámetros
@@ -595,10 +631,10 @@ los píxeles de fondo correctamente clasificados.
 \end{table}
 
 Una característica importante del conjunto de datos es el
-desequilibrio entre las dos clases. En una imagen típica,
-aproximadamente el 95\,\% de los píxeles pertenecen al fondo,
+desequilibrio entre las dos clases. Como se ha mencionado anteriormente, en una imagen típica,
+aproximadamente el 96\,\% de los píxeles pertenecen al fondo,
 por lo que una predicción completamente vacía podría obtener
-una Accuracy próxima al 95\,\% sin detectar ninguna manzana.
+una Accuracy próxima al 96\,\% sin detectar ninguna manzana.
 
 IoU (\textit{Intersection over Union}) evita este problema al
 no considerar los verdaderos negativos y medir exclusivamente
@@ -613,7 +649,7 @@ su tamaño.
 \subsubsection*{Métricas por objetos}
 
 Para evaluar la detección de frutos se identifican los componentes
-conectados de ambas máscaras mediante conectividad de ocho vecinos,
+conexos de ambas máscaras mediante conectividad de ocho vecinos,
 considerando también las conexiones diagonales. A diferencia de
 la evaluación por píxeles, es necesario establecer una
 correspondencia entre las regiones predichas y las de referencia.
@@ -621,7 +657,7 @@ correspondencia entre las regiones predichas y las de referencia.
 Para ello, se calcula el IoU entre las regiones que presentan
 algún solapamiento y se ordenan las parejas de mayor a menor
 coincidencia. Se aceptan aquellas cuyo IoU es estrictamente
-superior a 0.25, siempre que ninguna de las dos regiones haya
+superior a 0,25, siempre que ninguna de las dos regiones haya
 sido asignada anteriormente. Este umbral permite admitir
 detecciones cuya localización presenta cierta coincidencia con
 el fruto, aunque la segmentación de su superficie no sea precisa.
@@ -676,13 +712,13 @@ de regiones pertenecientes al fondo.
 
 El subíndice $o$ indica que los recuentos se realizan sobre
 objetos. Para Panoptic Quality se utiliza un umbral de IoU
-estrictamente superior a 0.5, tanto en las correspondencias
+estrictamente superior a 0,5, tanto en las correspondencias
 del conjunto $M$ como en sus recuentos asociados.
 
 La principal limitación de esta evaluación se encuentra en
 las propias máscaras de referencia. Al tratarse de máscaras
 binarias, dos manzanas en contacto pueden formar parte de un
-mismo componente conectado. Por tanto, las métricas por objetos
+mismo componente conexo. Por tanto, las métricas por objetos
 deben interpretarse como una aproximación a la detección
 de frutos individuales.
 
@@ -762,9 +798,9 @@ el criterio conjunto también toma un valor de cero.
         \toprule
         Config. & IoU & F1 & M. aritmética & M. armónica \\
         \midrule
-        A & 0.95 & 0.45 & 0.70 & 0.611 \\
-        B & 0.45 & 0.95 & 0.70 & 0.611 \\
-        C & 0.70 & 0.70 & 0.70 & \textbf{0.700} \\
+        A & 0,95 & 0,45 & 0,70 & 0,611 \\
+        B & 0,45 & 0,95 & 0,70 & 0,611 \\
+        C & 0,70 & 0,70 & 0,70 & \textbf{0,700} \\
         \bottomrule
     \end{tabular}
 \end{table}
@@ -812,17 +848,6 @@ las tablas y figuras de este capítulo se obtienen procesando esos dos
 \texttt{results/memoria/}. La selección se hace exclusivamente en CV; las
 ablaciones mantienen fijos los hiperparámetros y no consultan \emph{test}.
 
-\subsection{Qué se ha evaluado}
-
-La comparación en CV reúne 22 configuraciones (los mejores intentos de cada
-método) sobre las 80 imágenes de desarrollo, con las once métricas. La búsqueda de
-hiperparámetros exploró unos 4\,800 intentos de Optuna en total (600 por método),
-de los cuales se completaron unos 3\,400; el resto se podó al no resultar
-prometedores. La figura~\ref{fig:convergencia_optuna} muestra cómo evoluciona el mejor
-criterio acumulado de cada método a lo largo de su estudio: no es una curva de
-aprendizaje con más datos, sino la mejora del mejor valor encontrado conforme se
-prueban configuraciones.
-
 \FloatBarrier
 \subsection{Comparativa de métodos en validación cruzada}
 
@@ -865,12 +890,12 @@ El ganador es el \textbf{canal cromático a medida} (\texttt{umbral\_cromatico})
 con $H = 0{,}526$ en CV, confirmando el hallazgo de la exploración sobre el canal
 b*. Su ventaja sobre el segundo método (Crecimiento, $H = 0{,}506$) es de unos
 2~puntos porcentuales, que por sí sola no demuestra significación estadística.
-Conviene notar \textbf{por qué no basta con el F1 de objetos}: HSV logra el mayor
+Conviene notar por qué no basta con el F1 de objetos: HSV logra el mayor
 F1 global (0,661), pero su IoU (0,408) es menor que el del ganador (0,445); la
-media armónica hace explícito ese compromiso entre detectar regiones y delinear
+media armónica, como bien se ha expuesto en el apartado de métricas utilizadas, hace explícito ese compromiso entre detectar regiones y delinear
 bien su superficie.
 
-\subsubsection{Estabilidad entre imágenes}
+\subsubsection*{Estabilidad entre imágenes}
 
 El ranking resume el rendimiento medio, pero oculta la variación de una imagen a
 otra. El diagrama de cajas de la figura~\ref{fig:boxplot} muestra los 80 valores
@@ -953,7 +978,7 @@ objetos alcanza su máximo tras el filtro de área y el último paso (forma) mej
 IoU aunque reduzca ligeramente el F1: de nuevo, la razón de evaluar ambos
 objetivos a la vez.
 
-\subsubsection{Comparación de los canales de color}
+\subsubsection*{Comparación de los canales de color}
 
 Para aislar el efecto de la señal cromática se comparan b*, el canal cromático
 propuesto y HSV con el mismo preprocesado del ganador y \emph{sin} refinado,
@@ -969,24 +994,6 @@ b* penalizando el verdor del follaje, sin aceptar más fondo.
     \caption{Recall global por píxeles frente a FPR, con preprocesado común y sin
     refinado, para b*, el canal cromático propuesto y HSV.}
     \label{fig:cromatico}
-\end{figure}
-
-\FloatBarrier
-\subsection{Coste computacional}
-
-La figura~\ref{fig:coste} muestra el tiempo medio de procesamiento por imagen
-(preprocesado + segmentación + refinado). El ganador necesita unos 22,6~ms por
-imagen, un coste moderado; los umbrales simples (Umbral Lab y HSV) son los más
-rápidos ($<9$~ms) y Mean Shift, con diferencia el más lento ($\sim$335~ms). La
-selección se basa en la calidad ($H$), no en el tiempo, pero el ganador queda en
-una zona de compromiso razonable para su uso en el robot.
-
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=0.64\textwidth]{07_coste_computacional.png}
-    \caption{Tiempo medio de procesamiento por imagen de cada método, con su media
-    armónica como referencia.}
-    \label{fig:coste}
 \end{figure}
 
 \FloatBarrier
@@ -1009,10 +1016,10 @@ entre CV y \emph{test}.
         IoU (píxel)              & 0,440 \\
         F1 de objetos (global)   & 0,641 \\
         Precisión de objetos     & 0,799 \\
-        Exhaustividad de objetos & 0,536 \\
+        Recall de objetos        & 0,536 \\
         Panoptic Quality         & 0,260 \\
         Precisión (píxel)        & 0,858 \\
-        Exhaustividad (píxel)    & 0,489 \\
+        Recall (píxel)           & 0,489 \\
         \emph{Accuracy}          & 0,965 \\
         FPR                      & 0,005 \\
         Hausdorff (norm.)        & 0,183 \\
@@ -1034,7 +1041,7 @@ $-0{,}39$~pp), y el IoU y el F1 global se mantienen (0,445$\to$0,440 y
 0,644$\to$0,641): la configuración \textbf{generaliza bien} a datos no vistos,
 dentro de lo que permite afirmar una partición de 20 imágenes. El tipo de error
 dominante se lee en las métricas de objetos: la precisión global (0,799) es
-bastante mayor que la exhaustividad (0,536), es decir, el sistema produce pocas
+bastante mayor que el recall (0,536), es decir, el sistema produce pocas
 falsas alarmas pero aún pierde casi la mitad de las regiones. La \emph{accuracy}
 de 0,965 no debe engañar: como el fondo domina la imagen, un valor alto no
 significa detectar casi todas las manzanas.
@@ -1049,7 +1056,7 @@ perdida (FN).
 
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{09_panel_test.png}
+    \includegraphics[width=\textwidth,height=0.43\textheight,keepaspectratio]{09_panel_test.png}
     \caption{Predicciones del ganador en \emph{test}: original, referencia,
     predicción y mapa de errores.}
     \label{fig:panel}
@@ -1063,9 +1070,9 @@ manzana). Este último caso ilustra el problema anticipado en la exploración:
 cuando la superficie de fruta es diminuta, unas pocas falsas alarmas bastan para
 hundir el IoU, aunque el fruto anotado se recupere casi entero.
 
-\begin{figure}[ht]
+\begin{figure}[t]
     \centering
-    \includegraphics[width=\textwidth,height=0.56\textheight,keepaspectratio]{10_casos_representativos.png}
+    \includegraphics[width=\textwidth,height=0.43\textheight,keepaspectratio]{10_casos_representativos.png}
     \caption{Casos representativos en validación: buena segmentación, fondo con FPR
     alto y árbol joven con poca fruta.}
     \label{fig:casos}
@@ -1085,18 +1092,22 @@ El refinado explica parte de este compromiso. En validación cruzada, la cadena 
 
 \subsection{Método ganador y condiciones de uso}
 
-El \textbf{umbral sobre el canal cromático a medida}, con filtrado bilateral y refinado, obtuvo la mejor media armónica en validación cruzada ($H=0{,}526$). HSV logró un F1 global por objetos mayor (0,661 frente a 0,644), mientras que el canal cromático obtuvo mejor solapamiento por píxeles (IoU de 0,445 frente a 0,408). La elección del ganador depende, por tanto, del peso que se dé a detectar regiones y a delimitar su superficie. La ventaja de aproximadamente dos puntos en $H$ sobre crecimiento de regiones describe el ranking observado. La dispersión entre imágenes aconseja interpretar ese margen con cautela.
+El \textbf{umbral sobre el canal cromático a medida}, con filtrado bilateral y refinado, obtuvo la mejor media armónica en validación cruzada ($H=0{,}526$). HSV logró un F1 global por objetos mayor (0,661 frente a 0,644), mientras que el canal cromático obtuvo mejor solapamiento por píxeles (IoU de 0,445 frente a 0,408). La elección del ganador depende, por tanto, del peso que se dé a detectar regiones y a delimitar su superficie. La ventaja de aproximadamente dos puntos en $H$ sobre el crecimiento de regiones es pequeña y, dada la dispersión entre imágenes (figura~\ref{fig:boxplot}), no permite afirmar que la diferencia sea concluyente: el canal cromático encabeza el ranking, pero varios métodos quedan muy próximos.
 
-La comparación con preprocesado común y sin refinado (figura~\ref{fig:cromatico}) ayuda a interpretar el resultado. Con un máximo del 1\,\% de falsos positivos por píxel, la señal cromática recupera el 58,7\,\% de la superficie del fruto, frente al 50,4\,\% de $b^*$ y el 49,0\,\% de HSV. Esta diferencia apunta a una mejor separación cromática en las escenas analizadas. La configuración completa tarda 22,6~ms de media por imagen. HSV es una alternativa si prima el tiempo de proceso (8,5~ms de media) y el objetivo da más peso a detectar regiones que a ajustar sus contornos.
+La comparación con preprocesado común y sin refinado (figura~\ref{fig:cromatico}) ayuda a interpretar el resultado. Con un máximo del 1\,\% de falsos positivos por píxel, la señal cromática recupera el 58,7\,\% de la superficie del fruto, frente al 50,4\,\% de $b^*$ y el 49,0\,\% de HSV. Es decir, al penalizar el verdor del follaje recupera más fruto sin admitir más fondo, lo que explica su mejor compromiso frente a $b^*$ y HSV en estas escenas. La configuración completa tarda 22,6~ms de media por imagen. HSV es una alternativa si prima el tiempo de proceso (8,5~ms de media) y el objetivo da más peso a detectar regiones que a ajustar sus contornos.
 
 \subsection{Limitaciones}
+
+La principal limitación es de generalización. El sistema se apoya en el color y en umbrales ajustados a las condiciones del conjunto disponible, que procede de una única secuencia de vídeo con una variedad de manzana predominante. La evaluación sobre un conjunto de test externo (apéndice~\ref{ap:test-externo}) lo confirma: con fruto de tonos más rojizos y a mayor distancia, la media armónica cae de 0,522 a 0,281 y el recall de objetos de 0,536 a 0,312. Además, el tamaño del conjunto (100 imágenes, de las que solo 20 forman el test interno) limita la potencia estadística de las comparaciones, por lo que los márgenes pequeños entre métodos deben tomarse como orientativos.
+
+La segmentación descansa, además, por completo en el color. Varios métodos parten de una máscara HSV fija como indicio inicial, y el tono máximo $h_{\max}$ resultó ser el parámetro más sensible del sistema, como se vio en el análisis del conjunto de datos: pequeñas variaciones lo desplazan de forma apreciable. Esto hace al sistema frágil ante cambios de iluminación, de variedad o de madurez que alteren el color del fruto.
 
 Las referencias son máscaras binarias. Las métricas de objetos toman los componentes conexos como aproximación al fruto individual. Dos manzanas en contacto pueden compartir un componente de referencia, y una manzana parcialmente tapada puede aparecer dividida. Esto limita la interpretación del recuento y la valoración de técnicas diseñadas para separar frutos en contacto.
 
 Las ablaciones retiran un bloque de una configuración ya ajustada y mantienen los demás parámetros fijos. Sus diferencias describen el efecto de esa retirada en las configuraciones estudiadas. La utilidad de un filtro puede cambiar si se reajustan los umbrales o se modifican las condiciones de iluminación, la variedad de manzana o el punto de vista de la cámara.
 
 %==============================================================================
-\section{Conclusiones y trabajo futuro}
+\section{Conclusiones}
 
 \subsection{Conclusiones}
 
@@ -1107,21 +1118,28 @@ mismas imágenes y métricas. El análisis del color mostró que el canal $b^*$ 
 Lab ofrecía una separación útil entre fruto y fondo, lo que motivó el diseño
 de una señal cromática que penaliza el exceso de verde.
 
-La configuración elegida combina filtrado bilateral, umbralización del canal
-cromático a medida y refinado de la máscara. En validación cruzada alcanzó un
-IoU medio de 0,445 y un F1 global de objetos de 0,644, con una media armónica
-de 0,526. El refinado fue decisivo para esa configuración. Al incorporar la
-cadena completa, la media armónica pasó de 0,399 a 0,526 y se redujeron las
-falsas alarmas por región, a costa de perder parte del fruto. HSV obtuvo el
-mayor F1 de objetos y requirió menos tiempo por imagen, por lo que también
-resulta útil cuando interesa localizar regiones con un coste menor.
+El resultado principal es que una señal cromática diseñada a medida para esta
+tarea superó a los métodos clásicos de referencia (umbrales en Lab y HSV, Otsu,
+agrupamiento por color y crecimiento de regiones). La configuración elegida
+combina filtrado bilateral, umbralización de ese canal cromático a medida y
+refinado de la máscara. En validación cruzada alcanzó un IoU medio de 0,445 y
+un F1 global de objetos de 0,644, con una media armónica de 0,526. El refinado
+fue decisivo para esa configuración: al incorporar la cadena completa, la media
+armónica pasó de 0,399 a 0,526 y se redujeron las falsas alarmas por región, a
+costa de perder parte del fruto. HSV obtuvo el mayor F1 de objetos y requirió
+menos tiempo por imagen, por lo que también resulta útil cuando interesa
+localizar regiones con un coste menor.
 
 Los casos de fallo muestran que las detecciones siguen siendo sensibles al
-follaje, a la oclusión y al tamaño aparente del fruto. Una posible continuación
-sería incorporar información espacial para distinguir el árbol de interés del
-fondo y evaluar los errores por tamaño y grado de oclusión. Las anotaciones por
-instancia permitirían además medir con mayor precisión la separación y el
-recuento de manzanas en contacto.
+follaje, a la oclusión y al tamaño aparente del fruto. La evaluación sobre un
+conjunto externo (apéndice~\ref{ap:test-externo}) reveló además una caída
+notable del rendimiento ante fruto de distinta tonalidad y escala, lo que
+evidencia la dependencia del método respecto a las condiciones de captura. Por
+ello, una continuación prioritaria sería validar el sistema sobre más variedades
+y condiciones y, a partir de ahí, incorporar información espacial para distinguir
+el árbol de interés del fondo y evaluar los errores por tamaño y grado de
+oclusión. Las anotaciones por instancia permitirían además medir con mayor
+precisión la separación y el recuento de manzanas en contacto.
 
 %==============================================================================
 \section{Declaración de uso de herramientas de inteligencia artificial}
@@ -1156,14 +1174,15 @@ A modo orientativo, las indicaciones tuvieron una forma parecida a las siguiente
 \end{promptbox}
 
 %==============================================================================
+\newpage
 \appendix
 
 \section{Evaluación sobre un conjunto de test externo}
 \label{ap:test-externo}
 
-El análisis y la discusión de esta memoria se apoyan en la partición interna 80/20 empleada durante todo el proyecto. Como comprobación adicional, la mejor configuración se ha evaluado también sobre un conjunto de test externo e independiente de 30 imágenes, anotadas con el mismo criterio que el conjunto de desarrollo. La configuración no se altera: se reajusta sobre las imágenes de desarrollo —igual que en la evaluación interna— y se mide una única vez sobre este conjunto, que no interviene en ninguna decisión de diseño.
+El análisis y la discusión de esta memoria se apoyan en la partición interna 80/20 empleada durante todo el proyecto. Como comprobación adicional, la mejor configuración se evaluó también sobre un conjunto de test externo e independiente de 30 imágenes, anotadas con el mismo criterio que el conjunto de desarrollo. La configuración no se alteró: se reajustó sobre las imágenes de desarrollo —igual que en la evaluación interna— y se midió una única vez sobre este conjunto, que no intervino en ninguna decisión de diseño.
 
-El Cuadro~\ref{tab:test-externo} compara las métricas principales en el test interno y en el externo. El rendimiento cae de forma apreciable: la IoU media pasa de $0{,}44$ a $0{,}21$ y la media armónica de $0{,}52$ a $0{,}28$. La caída se concentra en el \emph{recall} de objeto ($0{,}54 \rightarrow 0{,}31$), mientras que la precisión se mantiene más alta: el sistema no genera más falsas alarmas, sino que deja sin detectar una parte importante del fruto.
+El Cuadro~\ref{tab:test-externo} compara las métricas principales en el test interno y en el externo. El rendimiento cae de forma apreciable: la IoU media pasa de $0{,}44$ a $0{,}21$ y la media armónica de $0{,}52$ a $0{,}28$. La caída se concentra en el \emph{recall} de objetos ($0{,}54 \rightarrow 0{,}31$), mientras que la precisión se mantiene más alta: el sistema no genera más falsas alarmas, sino que deja sin detectar una parte importante del fruto.
 
 \begin{table}[H]
     \centering
@@ -1173,10 +1192,10 @@ El Cuadro~\ref{tab:test-externo} compara las métricas principales en el test in
         \toprule
         Métrica & Test interno & Test externo \\
         \midrule
-        IoU (media por imagen)       & $0{,}440$ & $0{,}213$ \\
-        Precisión de objeto (global) & $0{,}799$ & $0{,}610$ \\
-        Recall de objeto (global)    & $0{,}536$ & $0{,}312$ \\
-        F1 de objeto (global)        & $0{,}641$ & $0{,}413$ \\
+        IoU (media por imagen)        & $0{,}440$ & $0{,}213$ \\
+        Precisión de objetos (global) & $0{,}799$ & $0{,}610$ \\
+        Recall de objetos (global)    & $0{,}536$ & $0{,}312$ \\
+        F1 de objetos (global)        & $0{,}641$ & $0{,}413$ \\
         Media armónica IoU--F1       & $0{,}522$ & $0{,}281$ \\
         \bottomrule
     \end{tabular}
