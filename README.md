@@ -49,27 +49,27 @@ ficheros de configuración ni registro de componentes; ver
 ```
 Proyecto_VP_segmentacion/
 ├── README.md                    ← este contrato
-├── main.py                      define los experimentos y lanza el pipeline
+├── main.py                      espacios de búsqueda y comandos optimizar / comparar / test
 ├── pyproject.toml / requirements.txt
 ├── configs/
 │   ├── split.json               partición dev/test fija (la genera make_split.py)
 │   └── folds.json               folds {train, val} dentro de dev (idem)
 ├── data/                        dataset (no versionado) — ver data/README.md
-├── docs/                        guion de la memoria y registro de decisiones
+├── docs/                        guion de la memoria, registro de decisiones y
+│                                resultados históricos (resultados_historicos.md)
 ├── notebooks/                   exploración y depuración puntual
 ├── results/runs/<nombre>/       métricas, parámetros y figuras de cada ejecución
 ├── scripts/
-│   ├── make_split.py            genera configs/split.json y folds.json (una sola vez)
-│   └── explore_dataset.py       estadísticas e histogramas de color del dataset
-├── src/apple_seg/
-│   ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
-│   ├── data/           ImageLoader, AppleDataset, splits
-│   ├── preprocessing/  BLOQUE 1  (base.py, EJEMPLO_preprocesador.py)
-│   ├── segmentation/   BLOQUE 2  (base.py + 6 familias de segmentadores)
-│   ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
-│   ├── pipeline.py     cross_validate(), final_test()
-│   └── reporting.py    tablas y figuras de la memoria
-└── tests/              test_contracts.py verifica automáticamente este README
+│   └── make_split.py            genera configs/split.json y folds.json (una sola vez)
+└── src/apple_seg/
+    ├── core/types.py   tipos comunes (Sample, Prediction, Mask...)
+    ├── data/           ImageLoader, AppleDataset, splits
+    ├── preprocessing/  BLOQUE 1  (base.py + un fichero por preprocesador)
+    ├── segmentation/   BLOQUE 2  (base.py, segmenters/, refiners/)
+    ├── evaluation/     BLOQUE 3  (base.py, evaluator.py + métricas de píxel, objeto y distancia)
+    ├── pipeline.py     cross_validate(), final_test()
+    ├── optimizacion.py búsqueda de hiperparámetros con Optuna
+    └── reporting.py    tablas de la memoria
 ```
 
 ---
@@ -95,9 +95,9 @@ Son el idioma del sistema. **No negociables.**
 Todas comparten la misma mecánica de identificación: un `name` que puede fijarse
 como atributo de clase (nombre por defecto de todas las instancias, como hacen las
 métricas: `name = "iou"`) o pasarse al constructor (solo esa instancia, como hacen
-los experimentos de `main.py`: `UmbralHSV(..., name="umbral_hsv_calibrado")`). Si no
+los experimentos de `main.py`: `UmbralHSV(..., name="hsv_estricto")`). Si no
 hay ninguno, se genera a partir de la clase y sus parámetros
-(`EjemploSegmentador(umbral=150)`), de modo que dos configuraciones del mismo método
+(`UmbralFijo(umbral=150)`), de modo que dos configuraciones del mismo método
 nunca se confunden. **Un `name` no puede
 contener `+`**, que separa preprocesador y segmentador en el id de cada combinación.
 
@@ -164,13 +164,20 @@ es el **baseline obligatorio** de todo experimento.
 
 **Ficheros del bloque**
 
-| Fichero | Contenido |
-|---|---|
-| `base.py` | `Preprocessor` (clase padre) + `Chain` |
-| `EJEMPLO_preprocesador.py` | plantilla comentada a copiar — **no forma parte del sistema** |
+```
+preprocessing/
+├── base.py                     Preprocessor (clase padre) + Chain
+├── gaussian.py                 FiltroGaussiano
+├── bilateral.py                FiltroBilateral
+├── clahe.py                    ClaheLuminancia
+├── chromatic_normalization.py  NormalizacionCromatica
+├── percentile_stretch.py       EstiramientoPercentiles
+├── luminance_opening.py        AperturaLuminancia
+└── dog_sharpening.py           RealceDoG
+```
 
-Los preprocesadores reales van en módulos nuevos que crea el equipo, agrupados por
-familia (ruido, contraste, iluminación, color…).
+Cada preprocesador es independiente, en su propio fichero; las combinaciones se montan con `Chain`
+dentro del espacio de búsqueda de `main.py`.
 
 ---
 
@@ -204,18 +211,31 @@ class Segmenter(ABC):
 
 **Ficheros del bloque**
 
-| Fichero | Contenido |
-|---|---|
-| `base.py` | `Segmenter` + `MaskRefiner` (clases padre) |
-| `threshold.py` | `UmbralFijo`, `Otsu` (canal a* de Lab) |
-| `threshold_hsv.py` | `UmbralHSV` (rangos HSV; máscara candidata del resto) |
-| `kmeans.py` | `KMeansLab` |
-| `region_growing.py` | `CrecimientoRegiones` |
-| `watershed.py` | `WatershedHSV` |
-| `mean_shift.py` | `MeanShiftLab` |
-| `EJEMPLO_segmentador.py` | plantilla comentada a copiar — **no forma parte del sistema** |
+```
+segmentation/
+├── base.py              Segmenter + MaskRefiner (clases padre, comunes al bloque)
+├── segmenters/          imagen -> máscara
+│   ├── threshold.py            UmbralFijo, Otsu (canales a*/b* de Lab)
+│   ├── threshold_chromatic.py  UmbralCromatico (canal cromático a medida; umbral aprendido en fit)
+│   ├── threshold_hsv.py        UmbralHSV (rangos HSV; máscara candidata del resto)
+│   ├── kmeans.py               KMeansLab
+│   ├── region_growing.py       CrecimientoRegiones
+│   ├── watershed.py            WatershedHSV
+│   └── mean_shift.py           MeanShiftLab
+└── refiners/            máscara -> máscara (postprocesado), uno por fichero
+    ├── opening.py               AperturaMascara
+    ├── closing.py               CierreMascara
+    ├── area_filter.py           FiltroArea
+    ├── shape_filter.py          FiltroForma
+    ├── distance_watershed.py    SeparacionWatershed
+    └── hough_circles.py         ReconstruccionHough
+```
 
-Los segmentadores nuevos van en módulos nuevos, agrupados por familia.
+En `segmentation/` solo queda lo común a segmentadores y refinadores (`base.py`).
+Lo que comparten únicamente los segmentadores entre sí (p. ej. `UmbralHSV` como
+máscara candidata, o las funciones de vecindad de `region_growing`) vive dentro de
+`segmenters/`. Los segmentadores nuevos van en módulos nuevos de `segmenters/`,
+agrupados por familia.
 
 **Refinado de máscara** — `segmentation.MaskRefiner`
 
@@ -227,8 +247,8 @@ class MaskRefiner(ABC):
 
 Los refinadores concretos (morfología, relleno de huecos, filtrado por área o por
 forma, separación de objetos en contacto…) los implementa el equipo con la misma
-mecánica. Si hacen falta varios pasos, se escribe un refinador que los haga todos.
-Plantilla: clase `EjemploRefinador` en `EJEMPLO_segmentador.py`.
+mecánica, en módulos de `segmentation/refiners/`. Si hacen falta varios pasos, se
+encadenan con `RefinerChain` en el espacio de búsqueda de `main.py`.
 
 ---
 
@@ -250,10 +270,9 @@ class Metric(ABC):
    por imagen, sobrescribe `aggregate`.
 2. `higher_is_better = False` en las métricas de error; el reporting ordena las tablas
    a partir de ese atributo.
-3. **Casos degenerados, misma convención en todas las métricas:**
-   - `pred` y `gt` ambas vacías → `1.0` (acierto perfecto);
-   - solo una vacía → `0.0`.
-   Nada de `NaN` silenciosos.
+3. Las máscaras vacías se tratan según la fórmula y la convención de cada métrica.
+   FPR devuelve `NaN` si la referencia no tiene fondo y Hausdorff si alguna máscara
+   está vacía. El evaluador excluye esos valores de las medias.
 4. Usa `base.confusion(pred, gt)` para contar TP/FP/FN/TN: una sola implementación para
    que todas las métricas cuenten lo mismo.
 
@@ -262,15 +281,26 @@ class Metric(ABC):
 | Fichero | Contenido |
 |---|---|
 | `base.py` | `Metric` (clase padre) + `confusion()` (TP/FP/FN/TN por píxel) + `confusion_objetos()` (emparejamiento de regiones por IoU) |
-| `pixel_metrics.py` | `Accuracy`, `Precision`, `Recall`, `FPR`, `Specificity`, `IoU`, `Dice` |
+| `pixel_metrics.py` | `Accuracy`, `Precision`, `Recall`, `FPR`, `IoU` |
 | `object_metrics.py` | `ObjectPrecision`, `ObjectRecall`, `ObjectF1`, `PanopticQuality`, `CountError` |
 | `distance_metrics.py` | `Hausdorff` (normalizada por la diagonal) |
 | `evaluator.py` | `Evaluator`: métricas × predicciones → filas de la tabla larga, y resumen con valor global para las métricas por objetos |
 
 Cada métrica fija su `name` como atributo de clase (`name = "iou"`): es su id en la
-tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre. La
-**métrica principal** del proyecto es IoU, que es el criterio con el que se han hecho
-las comparaciones; es la que ordena `reporting.tabla_cv`.
+tabla larga, y el `Evaluator` reconoce las métricas por objetos por ese nombre.
+Las dos métricas principales son **IoU** (solapamiento por píxel) y **Object F1 global**
+(detección de regiones), declaradas en `METRICAS_PRINCIPALES` al principio de `main.py`.
+La selección automática usa por defecto su **media armónica**:
+`H = 2 * IoU * Object F1 global / (IoU + Object F1 global)`, con `H = 0` si ambas son cero.
+Se usan los valores sin redondear. En caso de empate, gana el mayor mínimo entre ambas
+métricas y, si persiste, se ordena por los identificadores de la combinación.
+Para cambiar el criterio (de la búsqueda con Optuna y de la comparación final), edita
+`CRITERIO_SELECCION` en `main.py`:
+`"iou"` usa el IoU medio entre folds, `"object_f1"` el F1 global de los recuentos
+acumulados y `"media_armonica"` combina ambos. Se mantienen las once métricas y las
+tres clasificaciones, independientemente del criterio elegido.
+FPR, CountError y Hausdorff se minimizan; las demás métricas se maximizan.
+Accuracy se informa, pero no se usa para elegir: el fondo domina la imagen.
 
 El pipeline produce la **tabla larga**, formato canónico de resultados del proyecto:
 
@@ -286,37 +316,51 @@ configuraciones, la desviación que se reporta es la que hay **entre folds**, no
 imágenes: son números distintos y solo el primero dice si una configuración es
 estable (`reporting.tabla_cv`).
 
+En la comparación final se calculan las once métricas. `reporting.clasificaciones_cv`
+devuelve tres tablas completas: por IoU medio entre folds, por Object F1 global y por
+media armónica. La consola muestra los diez primeros de cada tabla.
+Las tablas conservan las medias y desviaciones entre folds y añaden los totales TP, FP y FN
+por objeto y Precision, Recall y F1 globales. Los recuentos se toman una vez por imagen de
+validación (de las filas `object_f1`), aunque se repitan en otras filas del CSV. Los valores
+globales se calculan sobre esos totales, no promediando imágenes ni folds.
+
 ---
 
 ## 5. Cómo se añade un método nuevo
 
-Dos pasos, sin tocar el pipeline ni el código de nadie:
+Dos pasos, sin tocar el pipeline ni el código de nadie. El método entra en la
+búsqueda de hiperparámetros con **su propio estudio** de Optuna:
 
 ```python
-# 1. src/apple_seg/segmentation/umbral_color.py
-class UmbralHSV(Segmenter):
-    def __init__(self, h=(0, 20), **kwargs):
-        super().__init__(h=h, **kwargs)
-        self.h = h
+# 1. src/apple_seg/segmentation/segmenters/umbral_color.py — el segmentador
+class UmbralColor(Segmenter):
+    def __init__(self, h_max=20, **kwargs):
+        super().__init__(h_max=h_max, **kwargs)
+        self.h_max = h_max
     def segment(self, image):
         ...  # devuelve máscara bool (H, W)
 ```
 
 ```python
-# 2. main.py: importarlo y añadirlo a la lista de un experimento
-from apple_seg.segmentation.umbral_color import UmbralHSV
+# 2. main.py: un constructor que, dado un intento de Optuna, define el espacio
+#    de búsqueda propio del método, y su alta en METODOS.
+from apple_seg.segmentation.segmenters.umbral_color import UmbralColor
 
-def experimento_color():
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [UmbralHSV(h=(0, 20)), UmbralHSV(h=(0, 30), name="hsv_ancho")],
-        "metricas": [IoU()],
-    }
+def _segmentador_umbral_color(trial):
+    return UmbralColor(h_max=trial.suggest_int("color_h_max", 20, 50))
 
-EXPERIMENTOS = {"ejemplo": experimento_ejemplo, "color": experimento_color}
+METODOS = {
+    ...
+    "umbral_color": _segmentador_umbral_color,
+}
 ```
 
-Una errata en un parámetro (`UmbralHSV(hh=...)`) falla al construir el objeto, antes
+Todo método de `METODOS` comparte el espacio de preprocesado (`sugerir_preprocesado`)
+y de refinado (`sugerir_refinado`); el constructor solo añade los parámetros propios
+del segmentador. A partir de ahí, `python main.py optimizar --metodos umbral_color`
+le lanza su estudio y `comparar` lo incluye en las clasificaciones.
+
+Una errata en un parámetro (`UmbralColor(hh=...)`) falla al construir el objeto, antes
 de lanzar nada.
 
 ---
@@ -326,14 +370,24 @@ de lanzar nada.
 `apple_seg.pipeline` tiene **dos funciones, una por fase de la metodología**:
 
 1. **`cross_validate(nombre, preprocesadores, segmentadores, metricas)`** — para cada
-   fold de `configs/folds.json` y cada una de las **M × N** combinaciones: copia el
-   segmentador, lo ajusta (`fit`) sobre el `train` del fold ya preprocesado, y evalúa
-   las **K** métricas sobre su `val`. Sirve para **elegir**. No toca `test`.
+   fold de `configs/folds.json` y cada una de las **M × N** combinaciones (o, con
+   `pares=`, de una lista de parejas concretas): copia el segmentador, lo ajusta
+   (`fit`) sobre el `train` del fold ya preprocesado, y evalúa las **K** métricas sobre
+   su `val`. Sirve para **elegir**. No toca `test`.
 2. **`final_test(nombre, preprocesador, segmentador, metricas)`** — la combinación
    elegida se reajusta sobre `dev` entero y se mide **una sola vez** sobre `test`.
 
 Que sean dos funciones separadas hace imposible mirar `test` por accidente mientras se
 compara.
+
+**Búsqueda de hiperparámetros** (`apple_seg.optimizacion`, Optuna). Cada método de
+segmentación tiene su propio estudio, que busca **a la vez** el preprocesado, los
+parámetros del método (umbrales incluidos) y el refinado, con los espacios de búsqueda
+definidos en `main.py`. Optimiza `CRITERIO_SELECCION` con la misma validación cruzada,
+calculando solo las métricas del criterio para ir rápido; los intentos claramente
+peores se podan tras cada fold. Los estudios se guardan en `results/optuna/estudios.db`
+y se pueden interrumpir y reanudar. Después, `comparar` reevalúa los mejores intentos
+de cada método con `cross_validate` y las once métricas, y elige el ganador.
 
 Garantías que no deben romperse al implementarlo:
 
@@ -367,30 +421,38 @@ Convención de color del mapa de errores, igual en todas las figuras:
 # 1. Entorno
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-pip install pytest
 
 # 2. Datos: copiar imágenes y máscaras en data/raw/ (ver data/README.md)
 
 # 3. Partición dev/test y folds (una sola vez, se versionan los JSON resultantes)
 python scripts/make_split.py
 
-# 4. Exploración del dataset (histogramas de color → rangos iniciales de umbrales)
-python scripts/explore_dataset.py
+# 4. Búsqueda de hiperparámetros con Optuna: un estudio por método (horas; reanudable).
+#    Mira solo val dentro de dev. Interrumpir y relanzar el mismo comando continúa.
+python main.py optimizar                        # 300 intentos por método, los 8 métodos
+python main.py optimizar --metodos hsv kmeans --intentos 500
 
-# 5. Validación cruzada: compara configuraciones (mira val, nunca test)
-#    Experimentos: ejemplo, umbral_hsv, umbrales_lab, kmeans_lab, watershed,
-#    crecimiento_regiones, mean_shift_lab
-python main.py mean_shift_lab
-python main.py mean_shift_lab --limit 5   # prueba rápida de que todo encaja
+# 5. Comparación final: los mejores intentos de cada método, con las 11 métricas.
+#    Imprime las tres clasificaciones y guarda el ganador en results/runs/comparacion/.
+python main.py comparar
 
-# 6. Medida final, UNA vez, con la combinación elegida
-python main.py mean_shift_lab --fase test --ganador baseline+mean_shift_lab_r7
+# 6. Medida final, UNA vez, con el ganador (se niega a repetirse sin --forzar)
+python main.py test
 
-# 7. Pruebas (incluye la verificación automática de este contrato)
-pytest
+# Pruebas rápidas: --limit N usa N imágenes por partición, en estudios y carpetas aparte
+python main.py optimizar --limit 2 --intentos 5 && python main.py comparar --limit 2
 ```
 
-Desde un notebook: `from main import main; main("mean_shift_lab", limit=5)`.
+Desde un notebook: `from main import main; main(["comparar", "--limit", "2"])`.
+
+Para ver el resumen de IoU de la comparación desde un notebook:
+
+```python
+import pandas as pd
+from apple_seg.reporting import tabla_cv
+from apple_seg.evaluation.pixel_metrics import IoU
+tabla_cv(pd.read_csv("results/runs/comparacion/metrics.csv"), metrica_principal=IoU())
+```
 
 ---
 
@@ -407,30 +469,26 @@ Desde un notebook: `from main import main; main("mean_shift_lab", limit=5)`.
    con su `params.json`. Nada de números copiados de una ejecución a mano en un notebook.
 5. Los notebooks son para explorar y depurar; el código que acaba funcionando **se mueve
    a `src/`**.
-6. Antes de cada commit: `pytest` en verde. `test_contracts.py` recorre todas las
-   subclases de cada clase padre y comprueba automáticamente las reglas de las
-   secciones 4.2–4.4.
 
 ---
 
 ## 9. Estado de implementación
 
-Los contratos están completos y los bloques de segmentación y evaluación tienen ya
-sus métodos. Los ficheros `EJEMPLO_*` que quedan sirven de plantilla y se borrarán
-cuando ya no hagan falta.
+Los contratos y las implementaciones de preprocesado, segmentación, refinado y evaluación
+están disponibles.
 
 | Pieza | Contrato | Implementación |
 |---|---|---|
 | `core/types.py` | ✅ | ✅ |
 | `data` | ✅ | ✅ `DiskImageLoader`, `AppleDataset`, splits y folds (falta probar con las imágenes reales) |
 | `scripts/make_split.py` | ✅ | ✅ |
-| `preprocessing` | ✅ | ⬜ `Chain.apply` · 🟡 solo la plantilla de ejemplo |
-| `segmentation` | ✅ | ✅ 7 segmentadores en 6 familias, con tests |
-| `evaluation` | ✅ | ✅ 13 métricas + `Evaluator` |
-| `pipeline.py` | ✅ | ⬜ `cross_validate`, `final_test` |
-| `reporting.py` | ✅ | ⬜ tablas y figuras |
-| `main.py` | ✅ | ✅ (con los componentes de ejemplo) |
+| `preprocessing` | ✅ | ✅ `Chain` y los 7 preprocesadores |
+| `segmentation` | ✅ | ✅ 8 segmentadores, `RefinerChain` y 6 refinadores |
+| `evaluation` | ✅ | ✅ 11 métricas + `Evaluator` |
+| `pipeline.py` | ✅ | ✅ `cross_validate` (producto o parejas) y `final_test` |
+| `optimizacion.py` | ✅ | ✅ estudios de Optuna reanudables, con poda |
+| `reporting.py` | ✅ | ✅ `tabla_cv` y 3 clasificaciones · ⬜ otras tablas y figuras |
+| `main.py` | ✅ | ✅ espacios de búsqueda de los 8 métodos y comandos `optimizar`, `comparar`, `test` |
 
-Orden de desarrollo recomendado: `Chain.apply` → `pipeline.py` (en ese punto los
-experimentos de `main.py` ya se pueden lanzar de extremo a extremo) → `reporting.py`
-→ preprocesadores reales.
+Todo el flujo está listo para ejecutarse. Quedan pendientes las figuras de
+`reporting.py` y adaptar el notebook de resultados a la comparación final.

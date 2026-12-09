@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{llrrr}
+\toprule
+Método & Preprocesado & $H$ con & $H$ sin & $\Delta$ (pp) \\
+\midrule
+Canal cromático & bilateral & 0.526 & 0.514 & +1.20 \\
+Crecimiento & realce\_dog & 0.506 & 0.492 & +1.47 \\
+HSV & clahe & 0.505 & 0.472 & +3.28 \\
+Watershed & ninguno & 0.501 & 0.501 & +0.00 \\
+Mean Shift & clahe & 0.496 & 0.415 & +8.16 \\
+K-means & estiramiento & 0.448 & 0.374 & +7.32 \\
+Umbral Lab & apertura\_luminancia & 0.405 & 0.393 & +1.21 \\
+Otsu Lab & estiramiento & 0.158 & 0.069 & +8.87 \\
+\bottomrule
+\end{tabular}
+\caption{Ablación del preprocesado sobre las configuraciones fijadas en validación cruzada. Se conservan los parámetros del segmentador y del refinado.}
+\label{tab:ablacion_preprocesado}
+\end{table}

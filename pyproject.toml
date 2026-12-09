@@ -15,11 +15,8 @@ dependencies = [
     "pandas>=2.0",
     "matplotlib>=3.7",
     "tqdm>=4.65",
+    "optuna>=3.6",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]

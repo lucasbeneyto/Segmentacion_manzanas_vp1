@@ -1,359 +1,578 @@
-"""Punto de entrada del proyecto: define los experimentos y lanza el pipeline.
+"""
+Punto de entrada del proyecto: búsqueda de la mejor configuración y medida final.
 
-Un experimento es una función que devuelve las listas de componentes a
-comparar. Para añadir uno: escribe la función y regístrala en EXPERIMENTOS.
+Flujo completo (desde la raíz del repositorio):
 
-Uso desde la terminal (desde la raíz del repositorio):
-    python main.py mean_shift_lab                  # validación cruzada en dev
-    python main.py mean_shift_lab --limit 5        # prueba rápida de que todo encaja
-    python main.py mean_shift_lab --fase test --ganador baseline+mean_shift_lab_r7
+    python main.py optimizar                # un estudio de Optuna por método (horas; reanudable)
+    python main.py comparar                 # los mejores de cada método, con las 11 métricas
+    python main.py test                     # UNA vez: el ganador sobre las 20 imágenes de test
 
-Uso desde un notebook:
-    from main import main
-    main("ejemplo", limit=5)
+Cada método de segmentación tiene su propio estudio de Optuna, que busca a la vez el preprocesado, los parámetros del método (umbrales incluidos) y el
+refinado de la máscara, optimizando CRITERIO_SELECCION con validación cruzada en dev. `comparar` reevalúa los mejores intentos de cada estudio con todas las
+métricas y elige el ganador; `test` lo mide una única vez sobre test.
 
-Metodología: primero `--fase cv` para comparar configuraciones (mira `val`,
-nunca `test`). Cuando la elección está cerrada, UNA ejecución de
-`--fase test` con la combinación ganadora. Ver README, sección 6.
+Opciones útiles:
+    python main.py optimizar --metodos hsv kmeans --intentos 500   # solo algunos métodos, más intentos
+    python main.py optimizar --limit 2 --intentos 5                # prueba rápida (estudios aparte)
+    python main.py comparar --top 5                                # más candidatos por método
+
+Los estudios se guardan en results/optuna/estudios.db: si una ejecución se interrumpe, relanzar el mismo comando continúa donde se quedó.
+
+`--limit N` usa N imágenes por partición y guarda en estudios y carpetas aparte. Sus resultados solo sirven para comprobar que todo encaja, no para elegir.
+
+Metodología: optimizar y comparar miran solo `val` dentro de dev. `test` se ejecuta una vez, al final, con la configuración ya cerrada.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+import pandas as pd  # noqa: E402
+
+from apple_seg.data.splits import (  # noqa: E402
+    CLAVE_DEV,
+    CLAVE_TEST,
+    CLAVE_TRAIN,
+    CLAVE_VAL,
+    load_folds,
+    load_split,
+)
+from apple_seg.evaluation.distance_metrics import Hausdorff  # noqa: E402
 from apple_seg.evaluation.object_metrics import (  # noqa: E402
     CountError,
     ObjectF1,
     ObjectPrecision,
     ObjectRecall,
+    PanopticQuality,
 )
-from apple_seg.evaluation.pixel_metrics import Dice, IoU, Precision, Recall  # noqa: E402
-from apple_seg.pipeline import cross_validate, final_test  # noqa: E402
-from apple_seg.preprocessing import Chain  # noqa: E402
-from apple_seg.preprocessing.EJEMPLO_preprocesador import EjemploPreprocesador  # noqa: E402
-from apple_seg.segmentation.EJEMPLO_segmentador import (  # noqa: E402
-    EjemploRefinador,
-    EjemploSegmentador,
-    EjemploSegmentadorConAjuste,
+from apple_seg.evaluation.pixel_metrics import FPR, Accuracy, IoU, Precision, Recall  # noqa: E402
+from apple_seg.optimizacion import (  # noqa: E402
+    ALMACEN_POR_DEFECTO,
+    abrir_estudio,
+    cargar_particiones,
+    cifras_criterio,
+    mejores_intentos,
+    optimizar,
+    reconstruir,
 )
-from apple_seg.segmentation.kmeans import KMeansLab  # noqa: E402
-from apple_seg.segmentation.mean_shift import MeanShiftLab  # noqa: E402
-from apple_seg.segmentation.region_growing import CrecimientoRegiones  # noqa: E402
-from apple_seg.segmentation.threshold import Otsu, UmbralFijo  # noqa: E402
-from apple_seg.segmentation.threshold_hsv import UmbralHSV  # noqa: E402
-from apple_seg.segmentation.watershed import WatershedHSV  # noqa: E402
+from apple_seg.pipeline import (  # noqa: E402
+    FOLDS_PATH,
+    RESULTS_DIR,
+    SPLIT_PATH,
+    cross_validate,
+    final_test,
+    final_test_externo,
+)
+from apple_seg.preprocessing import (  # noqa: E402
+    AperturaLuminancia,
+    Chain,
+    ClaheLuminancia,
+    EstiramientoPercentiles,
+    FiltroBilateral,
+    FiltroGaussiano,
+    NormalizacionCromatica,
+    RealceDoG,
+)
+from apple_seg.reporting import clasificaciones_cv  # noqa: E402
+from apple_seg.segmentation import RefinerChain  # noqa: E402
+from apple_seg.segmentation.refiners import (  # noqa: E402
+    AperturaMascara,
+    CierreMascara,
+    FiltroArea,
+    FiltroForma,
+)
+from apple_seg.segmentation.segmenters import (  # noqa: E402
+    CrecimientoRegiones,
+    KMeansLab,
+    MeanShiftLab,
+    Otsu,
+    UmbralCromatico,
+    UmbralFijo,
+    UmbralHSV,
+    WatershedHSV,
+)
 
+# Configuración de la evaluación
 
-# --------------------------------------------------------------- experimentos
-#
-# Los experimentos de segmentación (umbral_hsv ... mean_shift_lab) venían de los
-# YAML de configs/experiments/. Los comentarios con los resultados se copian tal
-# cual, pero son CIFRAS HISTÓRICAS: salen de una partición ya eliminada
-# (configs/folds_manzanas.json, 5 folds sobre las 100 imágenes), que incluía las
-# 20 imágenes que hoy son test interno. Tanto esas cifras como los parámetros
-# elegidos con ellas (en particular RANGOS_HSV_CALIBRADO) están PENDIENTES DE
-# RECALIBRAR solo con las 80 imágenes de dev y los 4 folds de configs/folds.json.
-# Ver docs/decisiones.md, entrada 2026-12-05.
+# Métricas principales: IoU medio entre folds y Object F1 global.
+METRICAS_PRINCIPALES = [IoU(), ObjectF1()]
+
+# Opciones: "iou", "object_f1" o "media_armonica".
+CRITERIO_SELECCION = "media_armonica"
+
+# Intentos de Optuna por método. Subido a 600 porque los espacios de búsqueda se
+# ampliaron (más rangos y pasos más finos en preprocesado, HSV, refinado y
+# segmentadores), así que hace falta muestrear más para que sea fiable.
+INTENTOS_POR_DEFECTO = 600
+
+# Mejores intentos de cada método que pasan a la comparación final.
+TOP_POR_DEFECTO = 3
 
 
 def metricas_por_defecto() -> list:
-    """Métricas de todos los experimentos. IoU es el criterio de elección."""
+    """Las once métricas de la comparación final y del test."""
     return [
-        IoU(),
-        Dice(),
+        *METRICAS_PRINCIPALES,
+        Accuracy(),
         Precision(),
         Recall(),
+        FPR(),
         ObjectPrecision(),
         ObjectRecall(),
-        ObjectF1(),
+        PanopticQuality(),
         CountError(),
+        Hausdorff(),
     ]
 
 
-# Rangos HSV calibrados (ver experimento_umbral_hsv). Son la máscara candidata
-# de K-means, Watershed, crecimiento de regiones y Mean Shift. PENDIENTES DE
-# RECALIBRAR: se eligieron mirando también las imágenes que hoy son test.
-RANGOS_HSV_CALIBRADO = [
-    [[0, 130, 180], [32, 255, 255]],
-    [[160, 130, 180], [179, 255, 255]],
-]
+BASELINE = "baseline"
 
 
-def experimento_ejemplo() -> dict:
-    """EJEMPLO: 2 preprocesadores x 2 segmentadores x 2 métricas = 4 combinaciones.
+# ESPACIOS DE BÚSQUEDA
+# Cada intento de Optuna construye una configuración completa:
+#
+#     preprocesado  ->  segmentador (con sus umbrales)  ->  refinado
+#
+# Los rangos salen parte del notebook de exploración (notebooks/01_exploracion.ipynb) y parte se exploran aquí por primera vez: 
+# cubren zonas buenas que se han encontrado en la exploración.
+#  Se incluyen también opciones que la exploración vio peores (la normalización cromática, el estiramiento de a*/b*, FiltroForma, a* frente a b*): 
+# Optuna aprende a evitarlas en pocos intentos y así no se da nada por
+# sentado. Quedan fuera Hough y la separación por Watershed, que la exploración vio inútiles y además son lentas.
+#
+# Los umbrales se buscan JUNTO con el preprocesado, así que cada preprocesado recibe sus propios umbrales: un preprocesado que cambie el color no queda
+# penalizado por umbrales calibrados para la imagen original.
+#
+# Además de los métodos "de libro", se incluye `umbral_cromatico`: el canal cromático a medida que propuso la sección 5b del notebook (b* penalizado por
+# verdor, o amarillez dura en RGB). Su umbral no lo busca Optuna, lo aprende el segmentador en fit por IoU global, como en la exploración.
 
-    Usa solo las plantillas `EJEMPLO_*`; sustitúyelas por los métodos reales
-    según se vayan implementando.
+
+def _decimal(trial, nombre: str, minimo: float, maximo: float, paso: float) -> float:
+    """suggest_float redondeado: evita ids como alpha=0.45000000000000007."""
+    return round(trial.suggest_float(nombre, minimo, maximo, step=paso), 4)
+
+
+PREPROCESADOS = (
+    "ninguno", "gaussiano", "bilateral", "clahe", "apertura_luminancia",
+    "realce_dog", "normalizacion_cromatica", "estiramiento",
+)
+
+
+def sugerir_preprocesado(trial):
+    """Ningún preprocesado o uno de los siete, con sus parámetros."""
+    tipo = trial.suggest_categorical("preprocesado", PREPROCESADOS)
+    if tipo == "ninguno":
+        return Chain([], name=BASELINE)
+    if tipo == "gaussiano":
+        return FiltroGaussiano(
+            ksize=trial.suggest_categorical("gauss_ksize", [3, 5, 7, 9]),
+            sigma=_decimal(trial, "gauss_sigma", 0.3, 3.0, 0.1),
+        )
+    if tipo == "bilateral":
+        return FiltroBilateral(
+            d=trial.suggest_categorical("bilateral_d", [5, 7, 9, 11]),
+            sigma_color=trial.suggest_int("bilateral_sigma_color", 10, 150, step=10),
+            sigma_space=trial.suggest_int("bilateral_sigma_space", 10, 150, step=10),
+        )
+    if tipo == "clahe":
+        return ClaheLuminancia(
+            clip_limit=_decimal(trial, "clahe_clip", 1.0, 6.0, 0.5),
+            tile_grid=trial.suggest_categorical("clahe_teselas", [4, 8, 16, 32]),
+            espacio=trial.suggest_categorical("clahe_espacio", ["lab", "hsv"]),
+        )
+    if tipo == "apertura_luminancia":
+        return AperturaLuminancia(
+            ksize=trial.suggest_categorical("apertura_lum_ksize", [3, 5, 7, 9, 11]),
+            espacio=trial.suggest_categorical("apertura_lum_espacio", ["hsv", "lab"]),
+        )
+    if tipo == "realce_dog":
+        fino = _decimal(trial, "dog_sigma_fino", 0.5, 2.0, 0.25)
+        return RealceDoG(
+            sigma_fino=fino,
+            sigma_grueso=round(fino * _decimal(trial, "dog_factor", 1.5, 4.0, 0.25), 4),
+            alpha=_decimal(trial, "dog_alpha", 0.1, 1.0, 0.05),
+        )
+    if tipo == "normalizacion_cromatica":
+        return NormalizacionCromatica()
+    p_min, p_max = trial.suggest_categorical(
+        "estiramiento_percentiles", ["0.5-99.5", "1-99", "2-98", "3-97", "5-95"]).split("-")
+    return EstiramientoPercentiles(
+        p_min=float(p_min), p_max=float(p_max),
+        canales=tuple(trial.suggest_categorical("estiramiento_canales", ["ab", "Lab"])),
+    )
+
+
+def sugerir_rangos_hsv(trial) -> list:
+    """Caja HSV [0, h_max] x [s_min, 255] x [v_min, 255], con caja de rojo opcional."""
+    h_max = trial.suggest_int("hsv_h_max", 10, 60)
+    s_min = trial.suggest_int("hsv_s_min", 20, 220, step=5)
+    v_min = trial.suggest_int("hsv_v_min", 40, 240, step=5)
+    rojo = trial.suggest_categorical("hsv_rojo", [0, 160, 165, 170])  # 0 = sin segunda caja
+    rangos = [[[0, s_min, v_min], [h_max, 255, 255]]]
+    if rojo:
+        rangos.append([[rojo, s_min, v_min], [179, 255, 255]])
+    return rangos
+
+
+def sugerir_refinado(trial):
+    """Cadena apertura -> área -> cierre -> forma; cada paso puede estar o no.
+
+    El orden es el que funcionó en la exploración: quitar motas antes de
+    cerrar (al revés, el cierre une motas en manchas que el filtro ya no quita).
     """
-    return {
-        "preprocesadores": [
-            Chain([], name="baseline"),  # obligatorio: sin preprocesar, para medir la mejora
-            Chain(
-                [EjemploPreprocesador(delta=20), EjemploPreprocesador(delta=-10)],
-                name="ejemplo_dos_pasos",
-            ),
-        ],
-        "segmentadores": [
-            EjemploSegmentador(umbral=150, refiner=EjemploRefinador(ksize=5), name="umbral_fijo"),
-            EjemploSegmentadorConAjuste(percentil=10.0, name="umbral_ajustado"),
-        ],
-        "metricas": [IoU(), Dice()],
-    }
+    pasos = []
+    apertura = trial.suggest_categorical("ref_apertura", [0, 3, 5, 7, 9])
+    if apertura:
+        pasos.append(AperturaMascara(ksize=apertura))
+    area = trial.suggest_int("ref_area", 0, 600, step=25)
+    if area:
+        pasos.append(FiltroArea(area_minima=area))
+    cierre = trial.suggest_categorical("ref_cierre", [0, 3, 5, 7, 9, 11, 13, 15])
+    if cierre:
+        pasos.append(CierreMascara(ksize=cierre))
+    forma = trial.suggest_categorical("ref_forma", [0.0, 0.15, 0.25, 0.35, 0.5])
+    if forma:
+        pasos.append(FiltroForma(circularidad_minima=forma))
+    return RefinerChain(pasos) if pasos else None
 
 
-def experimento_umbral_hsv() -> dict:
-    """Umbral HSV: configuración inicial frente a la calibrada.
-
-    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
-
-    # Experimento con imagen original y sin refinado.
-    # Selección de rangos con las 100 imágenes de dataset_manzanas.zip.
-    # Partición compartida: configs/folds_manzanas.json. Cada fold contiene un bloque
-    # de IDs consecutivos. El ZIP no identifica árboles ni secuencias de captura.
-    # El test externo se reserva para la evaluación final.
-    #
-    # Cuadrícula de 1.008 combinaciones, producto cartesiano de estos límites:
-    #   H máximo del primer rango: 24, 28, 32, 36, 40, 44
-    #   H mínimo del segundo rango: 160, 165, 170, 175
-    #   S mínimo de ambos rangos: 50, 70, 90, 110, 130, 150
-    #   V mínimo de ambos rangos: 60, 80, 100, 120, 140, 160, 180
-    # Criterio: IoU medio por imagen dentro de cada fold y media de los cinco folds
-    # con el mismo peso. En empate se conserva la primera combinación en ese orden.
-    #
-    # IoU por fold, con los rangos fijos:
-    #   Inicial:   0.17865, 0.24785, 0.21625, 0.04787, 0.01791 (media 0.14171)
-    #   Elegido:   0.43723, 0.33296, 0.40667, 0.21622, 0.22137 (media 0.32289)
-    # El resultado coincide con los límites de la calibración preliminar.
-    # Seleccionar en cuatro folds y medir en el restante en cada rotación dio
-    # un IoU medio de 0.30510. Esta comprobación sigue siendo interna.
-    # Control por bloques visuales: ajustar con 000–065 y evaluar con 066–099
-    # dio 0.18748 de IoU. En la dirección inversa, el resultado fue 0.00168.
-    """
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            # Configuración inicial de referencia.
-            UmbralHSV(
-                rangos=[[[0, 90, 100], [36, 255, 255]], [[170, 90, 100], [179, 255, 255]]],
-                name="umbral_hsv",
-            ),
-            UmbralHSV(rangos=RANGOS_HSV_CALIBRADO, name="umbral_hsv_calibrado"),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_hsv(trial):
+    return UmbralHSV(rangos=sugerir_rangos_hsv(trial))
 
 
-def experimento_umbrales_lab() -> dict:
-    """Comparación de dos criterios de umbralización en el canal a* de Lab."""
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            # Valor inicial para calibrar en dev.
-            UmbralFijo(umbral=128, invertir=False, name="umbral_fijo_lab_a"),
-            Otsu(invertir=False, name="otsu_lab_a"),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_umbral_lab(trial):
+    return UmbralFijo(
+        umbral=trial.suggest_int("umbral", 70, 245),
+        invertir=trial.suggest_categorical("invertir", [False, True]),
+        canal=trial.suggest_categorical("canal", ["a", "b"]),
+    )
 
 
-def experimento_kmeans_lab() -> dict:
-    """K-means en Lab con apoyo HSV, para K = 3, 5 y 8.
-
-    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
-
-    # Comparación interna en los cinco folds de configs/folds_manzanas.json.
-    # Imágenes originales, sin refinado. El test externo se reserva para el final.
-    # Se usaron los mismos rangos HSV en la referencia y en los tres K.
-    # Se probaron apoyos mínimos de 0.02, 0.05, 0.10, 0.20, 0.35 y 0.50.
-    # Cada fila de abajo conserva el mejor apoyo de su K, según el IoU medio
-    # por imagen dentro de cada fold y la media con el mismo peso de los cinco folds.
-    #
-    # HSV de referencia: 0.32289
-    # K=3, apoyo 0.02:   0.08412
-    # K=5, apoyo 0.05:   0.16415
-    # K=8, apoyo 0.10:   0.25452
-    #
-    # K=8, apoyo 0.10, IoU por fold: 0.45278, 0.36910, 0.41139, 0.03391, 0.00540.
-    # Los rangos HSV se fijaron antes de esta comparación de K y apoyo.
-    """
-    comunes = {"rangos": RANGOS_HSV_CALIBRADO, "max_muestras": 10000, "semilla": 42}
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            UmbralHSV(rangos=RANGOS_HSV_CALIBRADO, name="umbral_hsv_calibrado"),
-            KMeansLab(k=3, apoyo_minimo=0.02, name="kmeans_lab_k3", **comunes),
-            KMeansLab(k=5, apoyo_minimo=0.05, name="kmeans_lab_k5", **comunes),
-            KMeansLab(k=8, apoyo_minimo=0.10, name="kmeans_lab_k8", **comunes),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_otsu_lab(trial):
+    return Otsu(
+        invertir=trial.suggest_categorical("invertir", [False, True]),
+        canal=trial.suggest_categorical("canal", ["a", "b"]),
+    )
 
 
-def experimento_watershed() -> dict:
-    """Watershed con marcadores sobre la máscara HSV calibrada.
-
-    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
-
-    # Comparación interna en los cinco folds de configs/folds_manzanas.json.
-    # Imágenes originales. La máscara candidata es HSV calibrado.
-    # La fracción de distancia se aplica al máximo de cada componente candidato.
-    # IoU medio por imagen dentro de cada fold y media de folds con igual peso:
-    #   HSV: 0.32289
-    #   Watershed con fracción 0.4: 0.23898
-    #   Watershed con fracción 0.5: 0.23106
-    #   Watershed con fracción 0.6: 0.22112
-    #   Watershed con fracción 0.7: 0.20973
-    #   Watershed con fracción 0.8: 0.19980
-    # La fracción 0.4 también fue la mejor al ajustar en cuatro folds y rotarlos.
-    # Las referencias son binarias. Las etiquetas de Watershed sirven para la
-    # inspección visual de instancias. El test externo se reserva para el final.
-    """
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            UmbralHSV(rangos=RANGOS_HSV_CALIBRADO, name="umbral_hsv_calibrado"),
-            WatershedHSV(
-                rangos=RANGOS_HSV_CALIBRADO, fraccion_distancia=0.4, name="watershed_hsv_f04"
-            ),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_umbral_cromatico(trial):
+    # Canal cromático a medida de la sección 5b: b* penalizado por verdor
+    # (con alpha) o amarillez dura en RGB. El umbral lo aprende el propio
+    # segmentador en fit; aquí solo se buscan el modo y, si procede, alpha.
+    modo = trial.suggest_categorical("crom_modo", ["amarillez_verde", "amarillez_rgb"])
+    alpha = _decimal(trial, "crom_alpha", 0.0, 0.60, 0.05) if modo == "amarillez_verde" else 0.0
+    return UmbralCromatico(modo=modo, alpha=alpha)
 
 
-def experimento_crecimiento_regiones() -> dict:
-    """Crecimiento de regiones en Lab a partir de las semillas HSV.
-
-    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
-
-    # Comparación interna en los cinco folds de configs/folds_manzanas.json.
-    # Imágenes originales, sin refinado. El test externo se reserva para el final.
-    # Semillas: misma máscara HSV calibrada que la referencia.
-    # Distancia euclídea en el Lab uint8 de OpenCV, con cuatro vecinos por píxel.
-    #
-    # Tolerancia:          0       1       2       3       4       5
-    # IoU medio:       0.32296 0.32321 0.32372 0.32427 0.32450 0.32338
-    # Tolerancia:          6       8       10      12      16
-    # IoU medio:       0.31753 0.27439 0.20106 0.14003 0.06832
-    # HSV de referencia: 0.32289. Se promedió el IoU por imagen dentro de cada
-    # fold y luego los cinco folds con igual peso.
-    # Elegir tolerancia en cuatro folds y medir en el restante dio 0.31681
-    # de media. Los rangos HSV se mantuvieron fijos durante esa comprobación.
-    """
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            UmbralHSV(rangos=RANGOS_HSV_CALIBRADO, name="umbral_hsv_calibrado"),
-            CrecimientoRegiones(
-                rangos=RANGOS_HSV_CALIBRADO, tolerancia=4, name="crecimiento_lab_t4"
-            ),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_kmeans(trial):
+    return KMeansLab(
+        rangos=sugerir_rangos_hsv(trial),
+        k=trial.suggest_int("kmeans_k", 2, 14),
+        apoyo_minimo=_decimal(trial, "kmeans_apoyo", 0.01, 0.6, 0.01),
+        max_muestras=10000,
+        semilla=42,
+    )
 
 
-def experimento_mean_shift_lab() -> dict:
-    """Mean Shift piramidal en Lab con apoyo HSV.
-
-    CIFRAS HISTÓRICAS, pendientes de recalibrar en dev (ver nota de la sección).
-
-    # Comparación interna en los cinco folds de configs/folds_manzanas.json.
-    # Imágenes originales, sin refinado. El test externo se reserva para el final.
-    # Mean Shift piramidal en Lab, con maxLevel=1 y hasta cinco iteraciones.
-    # Se probaron radios espaciales de 3 y 7 píxeles, radios de color de 10 y 20
-    # y apoyos HSV mínimos de 0.05, 0.10, 0.20, 0.35 y 0.50. La tolerancia de
-    # unión entre colores modales vecinos se mantuvo en 6.
-    #
-    # IoU medio por imagen dentro de cada fold y media de folds con igual peso:
-    #   HSV: 0.32289
-    #   Radio espacial 3, color 10, mejor apoyo 0.35: 0.33935
-    #   Radio espacial 3, color 20, mejor apoyo 0.35: 0.35326
-    #   Radio espacial 7, color 10, mejor apoyo 0.35: 0.33855
-    #   Radio espacial 7, color 20, mejor apoyo 0.35: 0.35739
-    # Elegir los parámetros en cuatro folds y medir en el restante dio 0.34396
-    # de media. Los rangos HSV se mantuvieron fijos durante esa comprobación.
-    """
-    comunes = {
-        "rangos": RANGOS_HSV_CALIBRADO,
-        "radio_color": 20,
-        "tolerancia_union": 6,
-        "apoyo_minimo": 0.35,
-    }
-    return {
-        "preprocesadores": [Chain([], name="baseline")],
-        "segmentadores": [
-            UmbralHSV(rangos=RANGOS_HSV_CALIBRADO, name="umbral_hsv_calibrado"),
-            MeanShiftLab(radio_espacial=3, name="mean_shift_lab_r3", **comunes),
-            MeanShiftLab(radio_espacial=7, name="mean_shift_lab_r7", **comunes),
-        ],
-        "metricas": metricas_por_defecto(),
-    }
+def _segmentador_crecimiento(trial):
+    return CrecimientoRegiones(
+        rangos=sugerir_rangos_hsv(trial),
+        tolerancia=trial.suggest_int("crecimiento_tolerancia", 0, 25),
+    )
 
 
-EXPERIMENTOS = {
-    "ejemplo": experimento_ejemplo,
-    "umbral_hsv": experimento_umbral_hsv,
-    "umbrales_lab": experimento_umbrales_lab,
-    "kmeans_lab": experimento_kmeans_lab,
-    "watershed": experimento_watershed,
-    "crecimiento_regiones": experimento_crecimiento_regiones,
-    "mean_shift_lab": experimento_mean_shift_lab,
+def _segmentador_watershed(trial):
+    return WatershedHSV(
+        rangos=sugerir_rangos_hsv(trial),
+        fraccion_distancia=_decimal(trial, "watershed_fraccion", 0.1, 0.95, 0.05),
+    )
+
+
+def _segmentador_mean_shift(trial):
+    return MeanShiftLab(
+        rangos=sugerir_rangos_hsv(trial),
+        radio_espacial=trial.suggest_int("mean_shift_radio_espacial", 3, 13, step=2),
+        radio_color=trial.suggest_int("mean_shift_radio_color", 5, 50, step=5),
+        tolerancia_union=trial.suggest_int("mean_shift_tolerancia_union", 2, 16, step=2),
+        apoyo_minimo=_decimal(trial, "mean_shift_apoyo", 0.02, 0.7, 0.05),
+    )
+
+
+# Método de segmentación -> constructor de su segmentador. Cada uno tiene su
+# propio estudio de Optuna, para que todos queden bien ajustados y se puedan
+# comparar en la memoria con sus mejores hiperparámetros.
+METODOS = {
+    "hsv": _segmentador_hsv,
+    "umbral_lab": _segmentador_umbral_lab,
+    "otsu_lab": _segmentador_otsu_lab,
+    "umbral_cromatico": _segmentador_umbral_cromatico,
+    "kmeans": _segmentador_kmeans,
+    "crecimiento": _segmentador_crecimiento,
+    "watershed": _segmentador_watershed,
+    "mean_shift": _segmentador_mean_shift,
 }
 
 
-# ---------------------------------------------------------------------- main
+def constructor(metodo: str):
+    """Función que, dado un intento de Optuna, construye (preprocesado, segmentador refinado)."""
+    crear_segmentador = METODOS[metodo]
+
+    def construir(trial):
+        preprocesado = sugerir_preprocesado(trial)
+        segmentador = crear_segmentador(trial)
+        segmentador.refiner = sugerir_refinado(trial)
+        segmentador.name = f"{metodo}#{trial.number}"
+        return preprocesado, segmentador
+
+    return construir
 
 
-def main(
-    experimento: str = "ejemplo",
-    fase: str = "cv",
-    ganador: str | None = None,
-    limit: int | None = None,
-) -> int:
-    """Lanza un experimento.
-
-    Args:
-        experimento: Clave de EXPERIMENTOS.
-        fase: "cv" (validación cruzada en dev) o "test" (medida final).
-        ganador: Solo con fase="test": "<preprocesador_id>+<segmentador_id>",
-            tal como aparece en la tabla de validación cruzada.
-        limit: Solo con fase="cv": usa N muestras por partición (prueba rápida).
-    """
-    if experimento not in EXPERIMENTOS:
-        raise ValueError(f"Experimento desconocido '{experimento}'. Disponibles: {sorted(EXPERIMENTOS)}")
-    componentes = EXPERIMENTOS[experimento]()
-
-    if fase == "cv":
-        cross_validate(experimento, **componentes, limit=limit)
-        return 0
-
-    if fase == "test":
-        if not ganador or ganador.count("+") != 1:
-            raise ValueError("La fase test necesita --ganador <preprocesador_id>+<segmentador_id>.")
-        pre_id, seg_id = ganador.split("+")
-        preprocesador = _por_id(componentes["preprocesadores"], pre_id, "preprocesador")
-        segmentador = _por_id(componentes["segmentadores"], seg_id, "segmentador")
-        final_test(f"{experimento}_test", preprocesador, segmentador, componentes["metricas"])
-        return 0
-
-    raise ValueError(f"Fase desconocida '{fase}': usa 'cv' o 'test'.")
+def nombre_estudio(metodo: str, limit: int | None) -> str:
+    return metodo if limit is None else f"{metodo}_limit_{limit}"
 
 
-def _por_id(componentes: list, id_: str, tipo: str):
-    for componente in componentes:
-        if componente.id == id_:
-            return componente
-    raise ValueError(f"No hay ningún {tipo} con id '{id_}'. Disponibles: {[c.id for c in componentes]}")
+def nombre_comparacion(limit: int | None) -> str:
+    """Carpeta de results/runs de la comparación (cross_validate añade el sufijo de --limit)."""
+    return "comparacion" if limit is None else f"comparacion_limit_{limit}"
+
+
+# UTILIDADES
+
+def _validacion_esperada(limit: int | None = None) -> set[tuple[int, str]]:
+    """Pares (fold, imagen) de validación que deben aparecer para cada combinación."""
+    folds = load_folds(FOLDS_PATH)
+    split = load_split(SPLIT_PATH)
+    dev, test = set(split[CLAVE_DEV]), set(split[CLAVE_TEST])
+    for fold in folds:
+        ids = set(fold[CLAVE_TRAIN]) | set(fold[CLAVE_VAL])
+        if ids != dev or ids & test:
+            raise ValueError("Los folds deben repartir únicamente el conjunto de desarrollo.")
+    return {(i, imagen) for i, fold in enumerate(folds) for imagen in fold[CLAVE_VAL][:limit]}
+
+
+COLUMNAS_CLASIFICACION = [
+    ("iou", "media"), ("iou", "std"), ("object_precision", "global"),
+    ("object_recall", "global"), ("object_f1", "global"),
+    ("media_armonica", "valor"),
+    ("object_tp", "total"), ("object_fp", "total"), ("object_fn", "total"),
+]
+
+
+def _imprimir_clasificaciones(orden: dict, etiqueta: str = "", n: int = 10) -> None:
+    for nombre, clasificacion in orden.items():
+        print(f"\nClasificación por {nombre}{etiqueta} (primeras {n}):")
+        print(clasificacion[COLUMNAS_CLASIFICACION].head(n).round(3).to_string())
+
+
+# COMANDOS
+
+
+def comando_optimizar(metodos, intentos, limit, almacen, timeout) -> int:
+    """Lanza o reanuda un estudio de Optuna por método."""
+    desconocidos = set(metodos) - set(METODOS)
+    if desconocidos:
+        raise ValueError(f"Métodos desconocidos: {sorted(desconocidos)}. Disponibles: {list(METODOS)}")
+    print(f"Cargando las imágenes de dev{' (limitadas)' if limit else ''}...")
+    particiones = cargar_particiones(limit)
+    resumen = []
+    for metodo in metodos:
+        estudio = optimizar(
+            nombre_estudio(metodo, limit), constructor(metodo), intentos, CRITERIO_SELECCION,
+            particiones, almacen=almacen, timeout=timeout,
+        )
+        completos = [t for t in estudio.trials if t.value is not None]
+        mejor = max(completos, key=lambda t: t.value) if completos else None
+        resumen.append({
+            "método": metodo, "intentos": len(estudio.trials), "completos": len(completos),
+            f"mejor {CRITERIO_SELECCION}": mejor.value if mejor else None,
+            "iou": mejor.user_attrs.get("iou") if mejor else None,
+            "object_f1": mejor.user_attrs.get("object_f1") if mejor else None,
+        })
+    print(f"\nResumen de la búsqueda (criterio: {CRITERIO_SELECCION}):")
+    print(pd.DataFrame(resumen).set_index("método").round(3).to_string())
+    print("\nSiguiente paso: python main.py comparar" + (f" --limit {limit}" if limit else ""))
+    return 0
+
+
+def comando_comparar(top, limit, almacen) -> int:
+    """Reevalúa los mejores intentos de cada método con las 11 métricas y elige el ganador."""
+    pares, registro = [], {}
+    for metodo in METODOS:
+        try:
+            estudio = abrir_estudio(nombre_estudio(metodo, limit), almacen)
+        except KeyError:
+            print(f"aviso: no hay estudio de '{metodo}'; queda fuera de la comparación.")
+            continue
+        vistos = set()
+        # Se piden de más por si Optuna repitió algún punto: un mismo conjunto de
+        # parámetros solo se compara una vez.
+        for intento in mejores_intentos(estudio, top * 3):
+            clave = tuple(sorted(intento.params.items()))
+            if clave in vistos:
+                continue
+            if len(vistos) == top:
+                break
+            vistos.add(clave)
+            preprocesado, segmentador = reconstruir(constructor(metodo), intento)
+            pares.append((preprocesado, segmentador))
+            registro[segmentador.id] = {"metodo": metodo, "intento": intento.number,
+                                        "params": intento.params, "valor_optuna": intento.value}
+    if not pares:
+        print("No hay intentos completados que comparar. Lanza antes: python main.py optimizar")
+        return 1
+
+    preprocesados = list({p.id: p for p, _ in pares}.values())
+    segmentadores = list({s.id: s for _, s in pares}.values())
+    metricas = metricas_por_defecto()
+    nombre = nombre_comparacion(limit)
+    tabla = cross_validate("comparacion", preprocesados, segmentadores, metricas, limit=limit, pares=pares)
+    if tabla.attrs.get("errores"):
+        print("Hay combinaciones fallidas. Consulta params.json.")
+        return 1
+
+    combinaciones = {(p.id, s.id) for p, s in pares}
+    orden = clasificaciones_cv(tabla, _validacion_esperada(limit), combinaciones, metricas)
+    _imprimir_clasificaciones(orden, " (prueba limitada)" if limit else "", n=len(pares))
+
+    pre_id, seg_id = orden[CRITERIO_SELECCION].index[0]
+    fila = orden[CRITERIO_SELECCION].iloc[0]
+    ganador = {
+        "criterio": CRITERIO_SELECCION,
+        "preprocesador": pre_id,
+        "segmentador": seg_id,
+        **registro[seg_id],
+        "cifras_cv": {"iou_media": fila[("iou", "media")], "iou_std": fila[("iou", "std")],
+                      "object_f1_global": fila[("object_f1", "global")],
+                      "media_armonica": fila[("media_armonica", "valor")]},
+        "candidatos": registro,
+    }
+    ruta = RESULTS_DIR / nombre / "ganador.json"
+    ruta.write_text(json.dumps(ganador, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    print(f"\nGanador por {CRITERIO_SELECCION}: {pre_id} + {seg_id} "
+          f"(método {ganador['metodo']}, intento {ganador['intento']}) · guardado en {ruta}")
+    if limit is None:
+        print("Siguiente paso, UNA sola vez: python main.py test")
+    return 0
+
+
+def comando_test(almacen, forzar: bool) -> int:
+    """Mide una única vez el ganador de `comparar` sobre las imágenes de test."""
+    ruta = RESULTS_DIR / nombre_comparacion(None) / "ganador.json"
+    if not ruta.is_file():
+        print("No hay ganador: lanza antes python main.py optimizar y python main.py comparar.")
+        return 1
+    destino = RESULTS_DIR / "test"
+    if (destino / "metrics.csv").is_file() and not forzar:
+        print(f"El test ya se ejecutó ({destino}). Repetirlo después de haber visto el resultado lo "
+              "invalida como estimación honesta. Si de verdad hace falta: python main.py test --forzar")
+        return 1
+
+    ganador = json.loads(ruta.read_text(encoding="utf-8"))
+    estudio = abrir_estudio(nombre_estudio(ganador["metodo"], None), almacen)
+    intento = next(t for t in estudio.trials if t.number == ganador["intento"])
+    preprocesado, segmentador = reconstruir(constructor(ganador["metodo"]), intento)
+    print(f"Ganador: {preprocesado.id} + {segmentador.id} (elegido por {ganador['criterio']})")
+
+    tabla = final_test("test", preprocesado, segmentador, metricas_por_defecto())
+    iou = tabla.loc[tabla["metric"] == "iou", "value"].tolist()
+    objetos = tabla[tabla["metric"] == "object_f1"]
+    cifras = cifras_criterio([iou], int(objetos["object_tp"].sum()), int(objetos["object_fp"].sum()),
+                             int(objetos["object_fn"].sum()))
+    print("\nResultado en test (estimación honesta):")
+    for clave, valor in cifras.items():
+        print(f"  {clave:15s} {valor:.3f}")
+    print(f"  (en validación cruzada: {ganador['cifras_cv']})")
+    return 0
+
+
+# Conjunto de test EXTERNO (añadido al final del proyecto). El análisis y la
+# discusión se hacen sobre la partición 80/20 interna; esto solo alimenta el
+# apéndice de la memoria.
+TEST_EXTERNO_IMAGENES = Path("data/manzanas_test_set/imagenes")
+TEST_EXTERNO_MASCARAS = Path("data/manzanas_test_set/mascaras")
+
+
+def comando_test_externo(almacen, forzar: bool) -> int:
+    """Evalúa el ganador de `comparar` sobre el conjunto de test externo."""
+    ruta = RESULTS_DIR / nombre_comparacion(None) / "ganador.json"
+    if not ruta.is_file():
+        print("No hay ganador: lanza antes python main.py optimizar y python main.py comparar.")
+        return 1
+    if not TEST_EXTERNO_IMAGENES.is_dir() or not TEST_EXTERNO_MASCARAS.is_dir():
+        print(f"No se encuentra el conjunto externo en {TEST_EXTERNO_IMAGENES} y {TEST_EXTERNO_MASCARAS}.")
+        return 1
+    destino = RESULTS_DIR / "test_externo"
+    if (destino / "metrics.csv").is_file() and not forzar:
+        print(f"El test externo ya se ejecutó ({destino}). Para repetirlo: "
+              "python main.py test-externo --forzar")
+        return 1
+
+    ganador = json.loads(ruta.read_text(encoding="utf-8"))
+    estudio = abrir_estudio(nombre_estudio(ganador["metodo"], None), almacen)
+    intento = next(t for t in estudio.trials if t.number == ganador["intento"])
+    preprocesado, segmentador = reconstruir(constructor(ganador["metodo"]), intento)
+    print(f"Ganador: {preprocesado.id} + {segmentador.id} (elegido por {ganador['criterio']})")
+
+    tabla = final_test_externo(
+        "test_externo", preprocesado, segmentador, metricas_por_defecto(),
+        TEST_EXTERNO_IMAGENES, TEST_EXTERNO_MASCARAS,
+    )
+    iou = tabla.loc[tabla["metric"] == "iou", "value"].tolist()
+    objetos = tabla[tabla["metric"] == "object_f1"]
+    cifras = cifras_criterio([iou], int(objetos["object_tp"].sum()), int(objetos["object_fp"].sum()),
+                             int(objetos["object_fn"].sum()))
+    print("\nResultado en test externo:")
+    for clave, valor in cifras.items():
+        print(f"  {clave:15s} {valor:.3f}")
+    print(f"  (en validación cruzada: {ganador['cifras_cv']})")
+    return 0
+
+
+# EJECUCIÓN PRINCIPAL: MAIN
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Búsqueda de la mejor configuración y medida final.")
+    sub = parser.add_subparsers(dest="comando", required=True)
+
+    p = sub.add_parser("optimizar", help="un estudio de Optuna por método (reanudable)")
+    p.add_argument("--metodos", nargs="+", default=list(METODOS), choices=list(METODOS))
+    p.add_argument("--intentos", type=int, default=INTENTOS_POR_DEFECTO,
+                   help=f"intentos por método (por defecto {INTENTOS_POR_DEFECTO})")
+    p.add_argument("--timeout", type=float, help="segundos máximos por método")
+    p.add_argument("--limit", type=int, help="N imágenes por partición: solo para probar")
+    p.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
+
+    p = sub.add_parser("comparar", help="los mejores de cada método, con las 11 métricas")
+    p.add_argument("--top", type=int, default=TOP_POR_DEFECTO, help="mejores intentos por método")
+    p.add_argument("--limit", type=int, help="usar los estudios de prueba hechos con --limit")
+    p.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
+
+    p = sub.add_parser("test", help="medida final del ganador, UNA sola vez")
+    p.add_argument("--forzar", action="store_true", help="repetir el test aunque ya exista")
+    p.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
+
+    p.add_argument("--limit", type=int)
+
+    pe = sub.add_parser("test-externo", help="evalúa el ganador sobre el conjunto de test externo")
+    pe.add_argument("--forzar", action="store_true", help="repetir el test externo aunque ya exista")
+    pe.add_argument("--almacen", type=Path, default=ALMACEN_POR_DEFECTO)
+
+    args = parser.parse_args(argv)
+    if getattr(args, "limit", None) is not None and args.limit <= 0:
+        parser.error("--limit debe ser mayor que cero.")
+    if args.comando == "optimizar":
+        return comando_optimizar(args.metodos, args.intentos, args.limit, args.almacen, args.timeout)
+    if args.comando == "comparar":
+        return comando_comparar(args.top, args.limit, args.almacen)
+    if args.comando == "test-externo":
+        return comando_test_externo(args.almacen, args.forzar)
+    return comando_test(args.almacen, args.forzar)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Lanza un experimento del proyecto.")
-    parser.add_argument("experimento", choices=sorted(EXPERIMENTOS))
-    parser.add_argument("--fase", choices=("cv", "test"), default="cv")
-    parser.add_argument("--ganador", help="solo con --fase test: <preprocesador_id>+<segmentador_id>")
-    parser.add_argument("--limit", type=int, help="solo con --fase cv: N muestras por partición")
-    args = parser.parse_args()
-    raise SystemExit(main(args.experimento, args.fase, args.ganador, args.limit))
+    raise SystemExit(main())

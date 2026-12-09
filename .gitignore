@@ -8,17 +8,24 @@ venv/
 data/raw/*
 !data/raw/images/.gitkeep
 !data/raw/masks/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
 
 # Resultados generados: se regeneran con el pipeline
 results/runs/*
 !results/runs/.gitkeep
-results/figures/*
-!results/figures/.gitkeep
-results/tables/*
-!results/tables/.gitkeep
+# Estudios de Optuna (SQLite): se regeneran con python main.py optimizar
+results/optuna/
 
 .ipynb_checkpoints/
 .pytest_cache/
 .DS_Store
+
+# Metadatos de `pip install -e .`
+*.egg-info/
+
+# Memoria: solo se versiona el fuente LaTeX; auxiliares, PDF y figuras no
+memoria/*
+!memoria/memoria.tex
+
+# Figuras utilizadas en la memoria
+!/memoria/figuras/
+!/memoria/figuras/**

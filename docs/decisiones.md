@@ -299,3 +299,190 @@ Formato: una entrada por decisión.
   folds de `configs/folds.json`, en el mismo orden en que se hizo la primera
   vez: primero los rangos HSV, de los que dependen los demás métodos. Las
   cifras de los docstrings de `main.py` quedan como históricas hasta entonces.
+
+---
+
+### 2026-12-06 — Experimentos autocontenidos, sin valores de partida
+
+- **Contexto:** `main.py` tenía los experimentos heredados de los YAML del equipo
+  (`umbral_hsv`, `kmeans_lab`...), con parámetros elegidos con la partición
+  antigua, y la búsqueda por etapas pasaba los ganadores de una etapa a la
+  siguiente en constantes copiadas a mano, inicializadas con esos valores.
+- **Decisión:** ningún experimento da nada por sentado.
+  - Se eliminan los experimentos heredados. Sus cifras se conservan, como
+    registro, en `docs/resultados_historicos.md`.
+  - Cada etapa explora una rejilla amplia de los hiperparámetros de los métodos
+    que introduce, sin centrarla en valores previos (p. ej. HSV: 240
+    combinaciones sobre todo el rango plausible).
+  - Lo que una etapa hereda de la anterior lo elige ella sola, leyendo sus
+    resultados guardados y ordenándolos por IoU entre folds. Se toma la mejor
+    variante de cada método distinto, para que los finalistas no sean tres
+    variantes del mismo.
+  - La selección se niega a usar resultados de una etapa no ejecutada, lanzada
+    con `--limit`, o cuya definición cambió después de ejecutarla.
+  - Los segmentadores que usan una máscara HSV se prueban con los 3 mejores
+    rangos de la etapa HSV, no solo con el primero: el mejor rango para
+    umbralizar no tiene por qué ser el mejor como semilla.
+  - La antigua `etapa3_ajuste`, que partía de una combinación fijada a mano, se
+    sustituye por `etapa4`: cruza automáticamente los finalistas de cada bloque.
+- **Limitación pendiente:** los umbrales de los segmentadores se eligen sobre la
+  imagen original, así que en la etapa 2 los preprocesados que cambian el color
+  salen penalizados. Se resuelve haciendo que los umbrales se aprendan en `fit`
+  para cada combinación.
+
+---
+
+### 2026-12-06 — Eliminar Specificity y conservar FPR
+
+- **Contexto:** en una imagen típica, alrededor del 95 % es fondo. Specificity puede
+  ser alta aunque la detección de fruta sea deficiente.
+- **Decisión:** retirar Specificity, que equivale a `1 - FPR` cuando hay fondo. FPR
+  indica directamente qué proporción del fondo se clasifica por error como fruta.
+
+---
+
+### 2026-12-06 — Eliminar Dice y conservar IoU
+
+- **Decisión:** para un mismo par de máscaras, `Dice = 2 * IoU / (1 + IoU)` cuando
+  las métricas están definidas. Se conserva IoU porque también interviene en la
+  correspondencia entre regiones y en Panoptic Quality.
+
+---
+
+### 2026-12-06 — Accuracy como indicador descriptivo
+
+- **Contexto:** el predominio del fondo permite obtener Accuracy alta incluso sin
+  detectar ninguna manzana.
+- **Decisión:** se conserva como indicador general, sin utilizarla para seleccionar
+  los mejores algoritmos.
+
+---
+
+### 2026-12-06 — IoU y Object F1 global como métricas principales
+
+- **Decisión:** informar de ambas. IoU mide superficie y las regiones grandes aportan
+  más píxeles. Object F1 global mide detección y cada región cuenta por igual. Un buen
+  solapamiento puede ocultar regiones no detectadas, y detectarlas no garantiza buenos contornos.
+- **Alternativas consideradas:** media de posiciones, elegir líderes de ambos rankings,
+  frente de Pareto y medias aritmética y armónica de las dos métricas.
+- **Pendiente:** acordar el criterio automático definitivo. Por ahora se ordena cada
+  métrica por separado, con la misma cobertura de validación, y las etapas eligen por IoU.
+
+---
+
+### 2026-12-06 — Evaluación global por objetos
+
+- **Decisión:** acumular TP, FP y FN una vez por imagen de validación y configuración.
+  Así cada región cuenta por igual, con independencia de cuántas haya en su fotografía.
+  Precision global = `TP / (TP + FP)`; Recall global = `TP / (TP + FN)`;
+  F1 global = `2TP / (2TP + FP + FN)`. Se conserva la convención del evaluador si el
+  denominador es cero: 1 si no hay FP ni FN, 0 en otro caso.
+- **Consecuencia:** se informan estos valores junto a las medias y desviaciones entre
+  folds. Los globales no son promedios por imagen ni por fold y no incluyen test.
+
+---
+
+### 2026-12-06 — Correspondencia entre objetos
+
+- **Decisión:** usar componentes conectados por ocho vecinos y correspondencia uno a
+  uno con IoU estrictamente mayor que 0,25 para Object Precision, Recall y F1. Panoptic
+  Quality exige IoU estrictamente mayor que 0,5.
+- **Limitación:** el umbral 0,25 busca tolerar errores moderados de segmentación; es
+  provisional y no se ha optimizado. El emparejamiento voraz puede no maximizar el
+  número de correspondencias.
+
+---
+
+### 2026-12-06 — Regiones conectadas como aproximación a manzanas
+
+- **Contexto:** las referencias son máscaras binarias, no anotaciones individuales.
+  Algunas regiones contienen varias manzanas unidas.
+- **Consecuencia:** separar correctamente dos frutos a simple vista puede penalizarse
+  si aparecen unidos en la referencia. No hay verdaderos negativos por objeto porque
+  no existe un conjunto definido de candidatos negativos.
+- **Decisión:** medir sobre las máscaras originales sin refinarlas.
+
+---
+
+### 2026-12-06 — Hausdorff normalizada
+
+- **Decisión:** dividir la distancia de Hausdorff entre la diagonal de la imagen para
+  facilitar su interpretación. Si alguna máscara está vacía, la distancia no está
+  definida: se devuelve `NaN` y se excluye ese valor de las medias.
+
+---
+
+### 2026-12-06 — Refinadores de máscaras predichas
+
+- **Decisión:** se han implementado apertura, cierre, filtro por área, filtro por forma,
+  separación Watershed y reconstrucción Hough. Solo actúan sobre máscaras predichas.
+- **Pendiente:** medir los efectos con los parámetros provisionales antes de optimizar.
+  Hay que comprobar si los beneficios compensan la posible pérdida de fruta pequeña,
+  la unión o fragmentación de regiones y la incorporación de fondo. No se han medido
+  esos efectos en esta modificación.
+
+---
+
+### 2026-12-06 — Media armónica para la selección automática
+
+- **Contexto:** IoU medio entre folds y Object F1 global miden objetivos complementarios
+  (superficie y detección de regiones). Ambas métricas están entre 0 y 1.
+- **Decisión:** seleccionar por `H = 2 * IoU * F1 / (IoU + F1)` con valores sin redondear.
+  Si ambas son cero, `H = 0`. En empate se prefiere el mayor mínimo entre ambas métricas;
+  si persiste, se ordena por los identificadores. Se publica también cada ranking individual.
+- **Motivo:** la media armónica trata ambas métricas por igual, penaliza más los
+  desequilibrios que la media aritmética y no requiere ponderaciones ajustables.
+  Es un criterio de selección, no una métrica adicional.
+- **Limitaciones:** si una métrica vale cero, el criterio conjunto vale cero. Puede
+  descartar configuraciones especializadas que mejorarían con refinadores o preprocesadores.
+  Las máscaras binarias no distinguen perfectamente las manzanas individuales, y la búsqueda
+  por etapas no garantiza un óptimo global.
+- **Consecuencia operativa:** las ejecuciones con `--limit` se guardan aparte; ni estas
+  ni las ejecuciones incompletas alimentan la selección. Aún no se han medido resultados
+  experimentales con el nuevo criterio.
+
+---
+
+### 2026-12-06 — Búsqueda de hiperparámetros con Optuna, un estudio por método
+
+- **Contexto:** la búsqueda por etapas fijaba un bloque cada vez (segmentador,
+  después refinado, después preprocesado) con rejillas fijas, y perdía las
+  interacciones entre bloques. Además, los umbrales se elegían sobre la imagen
+  original, lo que penalizaba en la etapa 2 a los preprocesados que cambian el
+  color. Medido el coste real (de ~1,6 s por intento con el umbral HSV a ~13 s
+  con Mean Shift), una búsqueda conjunta es viable en unas horas.
+- **Alternativas consideradas:** (a) mantener las etapas con las rejillas
+  recortadas por el notebook de exploración; (b) Optuna sustituyendo solo las
+  rejillas dentro de cada etapa; (c) Optuna sustituyendo las etapas: un estudio
+  por método que busca a la vez preprocesado, parámetros del método y refinado;
+  (d) un único estudio conjunto con el método como parámetro más.
+- **Decisión:** (c). Un estudio conjunto (d) concentraría casi todos los intentos
+  en el método que va ganando y dejaría mal ajustados a los demás, y la memoria
+  necesita comparar cada método con sus mejores hiperparámetros. El flujo queda
+  en tres comandos: `optimizar` (estudios), `comparar` (los mejores de cada
+  método, con las once métricas) y `test` (una sola vez).
+- **Consecuencias:**
+  - Los umbrales se buscan junto con el preprocesado, así que cada preprocesado
+    recibe los suyos: desaparece la limitación de la etapa 2 sin implementar
+    `fit` en los segmentadores.
+  - Los rangos de búsqueda salen del notebook de exploración, con holgura. Se
+    incluyen también las opciones que la exploración vio peores (normalización
+    cromática, estiramiento, `FiltroForma`, a\* frente a b\*), porque Optuna
+    aprende a evitarlas en pocos intentos; quedan fuera Hough y la separación por
+    Watershed, inútiles y lentas.
+  - Se añade el canal b\* (`canal="b"`) a `UmbralFijo` y `Otsu`: la exploración
+    encontró que un umbral sobre b\* iguala a la caja HSV, y sin él la búsqueda no
+    podía probarlo. El valor por defecto sigue siendo a\*.
+  - Durante la búsqueda solo se calculan las métricas del criterio; los mejores
+    intentos se reevalúan con las once en `comparar`, con las mismas definiciones
+    que `reporting.clasificaciones_cv`.
+  - **Riesgo conocido:** cuantos más intentos, más optimista sale la cifra de
+    validación cruzada del ganador (se elige el máximo entre cientos). El test
+    interno, ejecutado una sola vez, es la estimación honesta; `test` se niega a
+    repetirse sin `--forzar`.
+  - Se retiran los experimentos por etapas de `main.py` y la parte de
+    `tests/test_pipeline.py` que probaba su selección (`_ranking`); se sustituye
+    por la comprobación equivalente sobre `clasificaciones_cv`, que es lo que usa
+    `comparar` para elegir.
+  - Se implementa `pipeline.final_test`, y `cross_validate` acepta una lista de
+    parejas (preprocesador, segmentador) además del producto cartesiano.

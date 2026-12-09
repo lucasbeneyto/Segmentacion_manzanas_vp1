@@ -7,9 +7,8 @@ Estructura esperada:
 ```
 data/
 ├── raw/
-│   ├── images/   # imágenes originales del árbol (RGB)
-│   └── masks/    # máscaras de referencia, mismo nombre base que su imagen
-└── processed/    # caché opcional de imágenes preprocesadas
+    ├── images/   # imágenes originales del árbol (RGB)
+    └── masks/    # máscaras de referencia, mismo nombre 
 ```
 
 Convenciones:

@@ -1,0 +1,32 @@
+"""Refinadores de máscara: máscara bool (H, W) -> máscara bool (H, W).
+
+Todos heredan de `segmentation.base.MaskRefiner` y se pasan al segmentador con
+`refiner=...`: `Segmenter.predict` los aplica después de `segment`. Van aparte
+del segmentador para poder medir en las tablas cuánto aporta el refinado.
+
+Uno por fichero e independientes entre sí; las combinaciones se prueban dentro
+del espacio de búsqueda de `main.py`.
+
+    opening              AperturaMascara
+    closing              CierreMascara
+    area_filter          FiltroArea
+    shape_filter         FiltroForma
+    distance_watershed   SeparacionWatershed
+    hough_circles        ReconstruccionHough
+"""
+
+from apple_seg.segmentation.refiners.area_filter import FiltroArea
+from apple_seg.segmentation.refiners.closing import CierreMascara
+from apple_seg.segmentation.refiners.distance_watershed import SeparacionWatershed
+from apple_seg.segmentation.refiners.hough_circles import ReconstruccionHough
+from apple_seg.segmentation.refiners.opening import AperturaMascara
+from apple_seg.segmentation.refiners.shape_filter import FiltroForma
+
+__all__ = [
+    "AperturaMascara",
+    "CierreMascara",
+    "FiltroArea",
+    "FiltroForma",
+    "SeparacionWatershed",
+    "ReconstruccionHough",
+]
