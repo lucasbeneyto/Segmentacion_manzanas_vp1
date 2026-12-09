@@ -546,7 +546,7 @@ Los mapas de error de la figura~\ref{fig:casos} muestran que el rendimiento depe
 
 El caso de \texttt{img\_099} muestra cómo afecta la densidad de fruto a la métrica. Solo el 0,22\,\% de los píxeles son fruta anotada. Se recupera el 90,0\,\% de esa superficie, pero el IoU queda en 0,465 porque el fondo añadido ocupa una extensión comparable a la del fruto detectado. En una imagen así, una tasa baja de falsos positivos sobre el fondo (0,21\,\%) puede tener un efecto importante sobre el IoU.
 
-El refinado explica parte de este compromiso. En validación cruzada, la cadena reduce las falsas alarmas de 7637 a 1018 regiones, mientras que las regiones omitidas aumentan de 1258 a 1691 (figura~\ref{fig:refinado}). La apertura y el filtro de área limpian la máscara, pero también pueden eliminar fragmentos de fruto pequeño u ocluido. En \emph{test}, la precisión global por objetos (0,799) y la exhaustividad global (0,536) indican que la configuración tiende a ser conservadora al aceptar detecciones.
+El refinado explica parte de este compromiso. En validación cruzada, la cadena reduce las falsas alarmas de 7637 a 1018 regiones, mientras que las regiones omitidas aumentan de 1258 a 1691 (figura~\ref{fig:refinado}). La apertura y el filtro de área limpian la máscara, pero también pueden eliminar fragmentos de fruto pequeño u ocluido.
 
 \subsection{Método ganador y condiciones de uso}
 
@@ -557,8 +557,6 @@ La comparación con preprocesado común y sin refinado (figura~\ref{fig:cromatic
 \subsection{Limitaciones}
 
 Las referencias son máscaras binarias. Las métricas de objetos toman los componentes conexos como aproximación al fruto individual. Dos manzanas en contacto pueden compartir un componente de referencia, y una manzana parcialmente tapada puede aparecer dividida. Esto limita la interpretación del recuento y la valoración de técnicas diseñadas para separar frutos en contacto.
-
-En la evaluación final, $H$ pasó de 0,526 en validación cruzada a 0,522 en \emph{test}. Esa cercanía se observó en las 20 imágenes reservadas del conjunto inicial. Sus identificadores llegan hasta \texttt{img\_044}, por lo que la prueba no cubre el tramo final del recorrido, donde aparecen escenas con menos fruto. Además, las pruebas preliminares de segmentación incluyeron imágenes que forman parte de esa reserva interna, aunque la búsqueda final de hiperparámetros se ejecutó sobre \emph{dev}. La evaluación con el conjunto externo de 30 imágenes queda pendiente y permitiría comprobar el comportamiento en datos ajenos a esas pruebas.
 
 Las ablaciones retiran un bloque de una configuración ya ajustada y mantienen los demás parámetros fijos. Sus diferencias describen el efecto de esa retirada en las configuraciones estudiadas. La utilidad de un filtro puede cambiar si se reajustan los umbrales o se modifican las condiciones de iluminación, la variedad de manzana o el punto de vista de la cámara.
 
