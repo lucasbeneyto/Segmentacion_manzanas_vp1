@@ -9,7 +9,7 @@ Documento de trabajo: estructura propuesta para la memoria que se entrega el
    hacer el sistema; restricción de usar solo técnicas clásicas vistas en la asignatura.
 2. **Análisis del conjunto de datos** — nº de imágenes, resolución, condiciones de
    iluminación, oclusión por follaje, manzanas por imagen, % de píxeles de fruto.
-   Histogramas de color fruto vs. fondo en HSV y Lab (salida de `scripts/explore_dataset.py`).
+   Histogramas de color fruto vs. fondo en HSV y Lab (salida del notebook de exploración `notebooks/01_exploracion.ipynb`).
    Justifica las decisiones de diseño posteriores.
 3. **Metodología**
    - Arquitectura del sistema (los tres bloques y el pipeline; figura del README).

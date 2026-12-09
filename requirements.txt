@@ -10,5 +10,4 @@ tqdm>=4.65
 optuna>=3.6          # búsqueda de hiperparámetros (main.py optimizar)
 
 # Desarrollo
-pytest>=7.4
 ipykernel>=6.0      # ejecutar los notebooks de notebooks/ con el .venv

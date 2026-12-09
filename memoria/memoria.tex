@@ -21,7 +21,18 @@
 \usepackage{float}                              % posicionado [H]
 \usepackage{placeins}                           % \FloatBarrier
 \usepackage[font=small,labelfont=bf]{caption}   % pies de figura compactos
+\usepackage[most]{tcolorbox}                    % cajas para ejemplos de prompts
 \usepackage[hidelinks]{hyperref}
+
+% Caja de estilo diferenciado para reproducir indicaciones (prompts) de ejemplo.
+\newtcolorbox{promptbox}{%
+    enhanced, breakable,
+    colback=black!4, colframe=black!45, boxrule=0.4pt, arc=1.5pt,
+    left=3mm, right=3mm, top=1.5mm, bottom=1.5mm,
+    fonttitle=\bfseries\footnotesize\sffamily,
+    fontupper=\small\sffamily,
+    title={Ejemplos de indicaciones (ilustrativas, no literales)},
+    before skip=8pt, after skip=8pt}
 % Paquetes opcionales para cuando se añada contenido (requieren instalarlos):
 % \usepackage{siunitx}     % cifras y unidades
 % \usepackage{subcaption}  % subfiguras
@@ -1080,23 +1091,76 @@ hundir el IoU, aunque el fruto anotado se recupere casi entero.
 
 \subsection*{Herramientas utilizadas}
 
+Durante el desarrollo del proyecto se ha empleado de forma puntual un asistente conversacional basado en un modelo de lenguaje generativo. Su uso ha sido complementario y supervisado en todo momento, y se estima que abarca en torno a un 20--25\,\% del esfuerzo total de generación del trabajo: la mayor parte del diseño, la implementación y el análisis es obra propia.
+
 \subsection*{Finalidad del uso}
+
+El asistente se ha utilizado principalmente como apoyo en tareas de planificación y generación de ideas, y en la revisión y redacción de texto. En esta memoria intervino en la reformulación, la corrección de estilo y la ortografía. También colaboró en la redacción de documentación de carácter más informativo, como el fichero \texttt{README} del repositorio, donde ayudó a estructurar y a expresar con claridad la descripción del proyecto.
+
+En lo relativo al código, su aportación se concentró sobre todo en una fase inicial: a partir de una arquitectura previamente definida por el equipo, ayudó a construir la infraestructura de clases base, es decir, las plantillas vacías que fijan los contratos entre los distintos bloques. Más allá de ese esqueleto, su contribución fue puntual pero algo más amplia: la corrección de fragmentos, la sugerencia de optimizaciones concretas, la escritura de algunas funciones auxiliares y de apoyo, y la ayuda en la elaboración de las figuras y gráficas con \texttt{matplotlib}, ajustándolas para que transmitiesen exactamente los datos que se querían mostrar. En todo caso, el núcleo de la implementación y las decisiones de diseño son propios, y la intervención no abarcó todas las fases del proyecto.
 
 \subsection*{Indicaciones o instrucciones proporcionadas}
 
-\subsection*{Uso del contenido generado}
+Las indicaciones se formularon de manera precisa y acotada. En el caso del código, la más relevante consistió en describir con detalle la arquitectura deseada --responsabilidades de cada bloque y relaciones entre ellos-- para que el asistente generase únicamente el esqueleto de clases base vacías a partir del cual el equipo desarrolló la implementación. El resto de peticiones fueron concretas: revisar un fragmento, señalar posibles errores o mejorar la claridad de un texto.
 
-\subsection*{Revisión y edición}
+A modo orientativo, las indicaciones tuvieron una forma parecida a las siguientes:
 
-\subsection*{Limitaciones y consideraciones éticas}
-
-%==============================================================================
-\section{Referencias}
-% \bibliographystyle{plain}
-% \bibliography{referencias}
+\begin{promptbox}
+\begin{itemize}
+    \item «Define una arquitectura de segmentación en tres bloques (preprocesado, segmentación y refinado) con clases base abstractas que fijen el contrato entre ellos; genera solo el esqueleto vacío, sin implementar los métodos.»
+    \item «Propón una posible estructura de apartados para la memoria de este proyecto.»
+    \item «Revisa esta función y señala posibles errores o casos límite que no esté contemplando.»
+    \item «¿Se podría expresar este cálculo de forma más eficiente con NumPy sin cambiar su resultado?»
+    \item «Escribe una función auxiliar que, a partir de estos datos, devuelva \ldots{} siguiendo el estilo del resto del módulo.»
+    \item «Ayúdame a redactar el \texttt{README} del repositorio: estructura los apartados y describe con claridad el propósito y el uso del proyecto.»
+    \item «Genera una gráfica de \texttt{matplotlib} que muestre estos datos de esta forma concreta, con estos ejes y esta leyenda, para que se vea exactamente lo que queremos transmitir.»
+    \item «Reformula este párrafo para que sea más claro y conciso, manteniendo un registro técnico.»
+\end{itemize}
+\end{promptbox}
 
 %==============================================================================
 \appendix
-\section{Material complementario}
+
+\section{Evaluación sobre un conjunto de test externo}
+\label{ap:test-externo}
+
+El análisis y la discusión de esta memoria se apoyan en la partición interna 80/20 empleada durante todo el proyecto. Como comprobación adicional, la mejor configuración se ha evaluado también sobre un conjunto de test externo e independiente de 30 imágenes, anotadas con el mismo criterio que el conjunto de desarrollo. La configuración no se altera: se reajusta sobre las imágenes de desarrollo —igual que en la evaluación interna— y se mide una única vez sobre este conjunto, que no interviene en ninguna decisión de diseño.
+
+El Cuadro~\ref{tab:test-externo} compara las métricas principales en el test interno y en el externo. El rendimiento cae de forma apreciable: la IoU media pasa de $0{,}44$ a $0{,}21$ y la media armónica de $0{,}52$ a $0{,}28$. La caída se concentra en el \emph{recall} de objeto ($0{,}54 \rightarrow 0{,}31$), mientras que la precisión se mantiene más alta: el sistema no genera más falsas alarmas, sino que deja sin detectar una parte importante del fruto.
+
+\begin{table}[H]
+    \centering
+    \caption{Métricas de la mejor configuración en el test interno (20 imágenes) y en el test externo (30 imágenes).}
+    \label{tab:test-externo}
+    \begin{tabular}{lcc}
+        \toprule
+        Métrica & Test interno & Test externo \\
+        \midrule
+        IoU (media por imagen)       & $0{,}440$ & $0{,}213$ \\
+        Precisión de objeto (global) & $0{,}799$ & $0{,}610$ \\
+        Recall de objeto (global)    & $0{,}536$ & $0{,}312$ \\
+        F1 de objeto (global)        & $0{,}641$ & $0{,}413$ \\
+        Media armónica IoU--F1       & $0{,}522$ & $0{,}281$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+La diferencia se explica por un desplazamiento en la distribución de los datos. El sistema se apoya en un umbral cromático fijo, ajustado a la tonalidad amarilla predominante en el conjunto de desarrollo. En las imágenes externas el fruto presenta a menudo tonos más rojizos o apagados y aparece a mayor distancia y menor tamaño (Figura~\ref{fig:train-vs-test}), de modo que buena parte de las manzanas queda por debajo del umbral aprendido y no se detecta. Es el comportamiento esperable de un método clásico basado en color cuando las condiciones de captura y la variedad de fruto se alejan de las vistas durante el ajuste.
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[t]{0.42\linewidth}
+        \centering
+        \includegraphics[height=6.5cm,keepaspectratio]{ejemplo_train.png}\\[2pt]
+        {\small (a) Conjunto de desarrollo}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.42\linewidth}
+        \centering
+        \includegraphics[height=6.5cm,keepaspectratio]{ejemplo_test.png}\\[2pt]
+        {\small (b) Conjunto de test externo}
+    \end{minipage}
+    \caption{Ejemplo representativo de cada conjunto. En desarrollo (a) el fruto es amarillo y cercano; en el test externo (b) predominan tonos más rojizos, con fruto más pequeño y lejano y escenas más abiertas.}
+    \label{fig:train-vs-test}
+\end{figure}
 
 \end{document}
