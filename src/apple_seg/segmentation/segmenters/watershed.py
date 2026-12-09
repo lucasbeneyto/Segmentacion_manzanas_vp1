@@ -13,11 +13,11 @@ from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 
 
 class WatershedHSV(Segmenter):
-    """Separa las regiones candidatas mediante marcadores internos.
+    """Usa Watershed para separar regiones de la máscara HSV.
 
-    El marcador de cada núcleo sale de los píxeles suficientemente alejados
-    del fondo, según la distancia máxima de su componente HSV. La máscara
-    final contiene los píxeles candidatos asignados a un marcador de fruto.
+    En cada región, los píxeles más alejados del fondo sirven de semillas.
+    El corte depende de la distancia máxima de esa región. Al final solo
+    quedan píxeles de la máscara HSV asignados a una semilla de fruto.
     """
 
     def __init__(
@@ -43,21 +43,25 @@ class WatershedHSV(Segmenter):
             return np.zeros(candidata.shape, dtype=np.int32)
 
         # El borde añadido permite crear marcadores también para frutos que
-        # tocan el límite de la imagen, donde OpenCV dibuja una divisoria.
+        # tocan el límite de la imagen, donde OpenCV dibuja una divisoria
         mascara = np.pad(candidata, 1)
         binaria = mascara.astype(np.uint8)
         distancia = cv2.distanceTransform(binaria, cv2.DIST_L2, cv2.DIST_MASK_5)
         total, componentes = cv2.connectedComponents(binaria, connectivity=8)
+        # Distancia máxima por componente: cada núcleo usa un corte relativo a su región
+        # maximum.at acumula aunque muchos píxeles tengan la misma etiqueta
         maximos = np.zeros(total, dtype=np.float32)
         np.maximum.at(maximos, componentes[mascara], distancia[mascara])
         nucleos = mascara & (distancia >= self.fraccion_distancia * maximos[componentes])
         _, etiquetas_nucleos = cv2.connectedComponents(nucleos.astype(np.uint8), connectivity=8)
 
+        # Marcadores: 0 sin asignar, 1 fondo conocido, desde 2 los núcleos de fruto
         marcadores = np.zeros(mascara.shape, dtype=np.int32)
-        marcadores[~mascara] = 1  # Fondo conocido.
+        marcadores[~mascara] = 1
         marcadores[nucleos] = etiquetas_nucleos[nucleos] + 1
         imagen_con_borde = cv2.copyMakeBorder(image, 1, 1, 1, 1, cv2.BORDER_REPLICATE)
         etiquetas = cv2.watershed(imagen_con_borde, marcadores)[1:-1, 1:-1]
+        # Solo etiquetas de fruto dentro de la máscara HSV, sin fondo ni divisorias
         return np.where(candidata & (etiquetas > 1), etiquetas - 1, 0).astype(np.int32)
 
     def segment(self, image: Image) -> Mask:

@@ -69,7 +69,7 @@ def test_clasificacion_armonica_y_seleccion():
     metricas = experimentos.metricas_por_defecto()
     validacion = {(0, "a"), (1, "b")}
     filas = []
-    # Equilibrada y sesgada tienen la misma media aritmética (0.6).
+    # Equilibrada y sesgada tienen la misma media aritmetica (0.6)
     casos = {
         "equilibrada": (0.6, [(1, 0, 0), (2, 0, 4)]),
         "sesgada": (0.8, [(1, 0, 0), (0, 0, 3)]),
@@ -99,7 +99,7 @@ def test_clasificacion_armonica_y_seleccion():
     assert equilibrada[("object_tp", "total")] == 3
     assert conjunta.loc[("baseline", "cero"), ("media_armonica", "valor")] == 0
 
-    # A igual H, se prefiere el mayor mínimo; después, el identificador.
+    # A igual H, se prefiere el mayor mínimo; después, el identificador
     empates = conjunta.drop(index=("baseline", "deteccion"))
     empates[("media_armonica", "valor")] = 0.5
     empates[("media_armonica", "minimo")] = [0.4, 0.5, 0.5]
@@ -108,7 +108,7 @@ def test_clasificacion_armonica_y_seleccion():
     ]
 
     # Cada criterio elige su ganador. Es lo que hace `main.py comparar`: el primero
-    # de clasificaciones_cv(...)[CRITERIO_SELECCION].
+    # de clasificaciones_cv(...)[CRITERIO_SELECCION]
     esperados = {"media_armonica": "equilibrada", "iou": "sesgada", "object_f1": "deteccion"}
     for criterio, ganador in esperados.items():
         assert orden[criterio].index[0] == ("baseline", ganador)

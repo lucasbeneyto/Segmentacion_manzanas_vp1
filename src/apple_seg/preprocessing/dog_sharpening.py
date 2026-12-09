@@ -15,15 +15,15 @@ import cv2
 import numpy as np
 
 class RealceDoG(Preprocessor):
-    """Realce de bordes sumando una DoG de baja ganancia.
+    """Realza los bordes sumando la diferencia de dos suavizados gaussianos.
 
     Args:
         sigma_fino: Sigma de la gaussiana estrecha.
         sigma_grueso: Sigma de la gaussiana ancha; mayor que sigma_fino.
         alpha: Ganancia del realce. Rango a barrer: 0.2 a 0.6.
 
-    Implementación: dos cv2.GaussianBlur en float32, resta, suma ponderada con
-        la imagen y np.clip antes de volver a uint8.
+    Calculamos la diferencia en `float32` para mantener los valores negativos.
+    Después sumamos el realce y limitamos el resultado antes de volver a `uint8`.
     """
 
     def __init__(self, sigma_fino: float = 1.0, sigma_grueso: float = 2.0, alpha: float = 0.25, **kwargs) -> None:
@@ -33,9 +33,11 @@ class RealceDoG(Preprocessor):
         self.alpha = alpha
 
     def apply(self, image: Image) -> Image:
+        # Cálculo en float para conservar las diferencias negativas entre escalas
         imagen = image.astype(np.float32)
-        # ksize (0, 0): OpenCV calcula el tamaño de la ventana a partir de sigma.
+        # Con ksize = (0, 0), OpenCV calcula el tamaño de la ventana a partir de sigma
         fina = cv2.GaussianBlur(imagen, (0, 0), self.sigma_fino)
         gruesa = cv2.GaussianBlur(imagen, (0, 0), self.sigma_grueso)
+        # Salida = imagen + alpha * (gaussiana fina − gaussiana gruesa)
         realzada = imagen + self.alpha * (fina - gruesa)
         return np.clip(realzada, 0, 255).astype(np.uint8)

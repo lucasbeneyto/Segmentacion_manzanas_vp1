@@ -1,19 +1,8 @@
-"""
-Particionado del dataset en subconjuntos de ajuste y de test.
+"""Particiones del dataset para ajustar, validar y probar los métodos.
 
-Aunque el proyecto usa técnicas clásicas (sin entrenamiento), varios métodos
-tienen umbrales y parámetros que se eligen mirando imágenes. Para que la
-evaluación sea honesta, esos parámetros se ajustan sobre el split de
-desarrollo (`dev`) y las métricas que se reportan se calculan sobre `test`.
-
-Los splits son deterministas (semilla fija) y se guardan en disco para que todo
-el equipo trabaje exactamente con la misma partición.
-
-IMPORTANTE -- el reparto es POR BLOQUES CONTIGUOS, no por fotograma suelto.
-Las imágenes de este dataset son fotogramas de un mismo recorrido en vídeo, así
-que dos índices consecutivos enseñan las mismas manzanas desde ángulos algo
-distintos. Repartirlos al azar uno a uno metería la misma fruta en `dev` y en
-`test` y las métricas saldrían infladas sin significar nada. 
+Los fotogramas seguidos pueden mostrar las mismas manzanas desde ángulos
+distintos. Se reparten por bloques para no separar fotogramas del mismo bloque
+entre ajuste y evaluación. La semilla y los JSON permiten repetir el reparto.
 """
 
 from __future__ import annotations
@@ -23,41 +12,34 @@ import random
 from pathlib import Path
 from typing import Sequence
 
-# Claves de la partición. El fichero JSON es plano: {"dev": [...], "test": [...]}
-# y nada más, porque es justo lo que consume AppleDataset.apply_split.
+# Claves del JSON de particion
 CLAVE_DEV = "dev"
 CLAVE_TEST = "test"
 
 def random_split(
         sample_ids: Sequence[str], dev_ratio: float = 0.8, seed: int = 42, block_size: int = 5,
 ) -> dict[str, list[str]]:
-    """
-    Reparto reproducible por bloques en {'dev': [...], 'test': [...]}.
-
-    La secuencia ordenada de identificadores se corta en bloques contiguos de
-    `block_size` muestras; los bloques se barajan con la semilla y se asignan
-    enteros a `dev` hasta cubrir la proporción pedida.
+    """Reparte bloques de imágenes entre `dev` y `test`.
 
     Args:
-        sample_ids: Identificadores de las muestras (normalmente `loader.sample_ids()`).
-        dev_ratio: Fracción aproximada de muestras que van a `dev`. Con bloques
-            el reparto es aproximado: se asignan bloques completos, así que el
-            tamaño real de `dev` es el múltiplo de `block_size` más cercano por
-            debajo o justo por encima del objetivo.
-        seed: Semilla del barajado. Fijarla es lo que hace la partición
-            reproducible entre máquinas.
-        block_size: Fotogramas por bloque. `1` degenera en un reparto aleatorio
-            por fotograma, que para este dataset es INCORRECTO (fuga de datos);
-            está permitido solo para datasets de imágenes independientes.
+        sample_ids: Ids de las imágenes, normalmente de `loader.sample_ids()`.
+        dev_ratio: Fracción aproximada para `dev`. Se añaden bloques enteros
+            hasta alcanzar el objetivo, así que puede quedar por encima.
+        seed: Semilla para barajar los bloques.
+        block_size: Fotogramas por bloque. Usar `1` solo con imágenes independientes.
 
     Returns:
-        Diccionario con las claves 'dev' y 'test', cada una con sus
-        identificadores ordenados.
+        Diccionario con los ids ordenados de `dev` y `test`.
+
+    Raises:
+        ValueError: Ids vacíos o repetidos, parámetros fuera de rango o reparto
+            que deja un subconjunto vacío.
     """
-    # Ordenar es obligatorio, no cosmético: el orden de entrada puede depender
-    # del sistema de ficheros, y entonces la semilla no garantiza nada.
+    # Ordenamos los ids para que la particion sea reproducible
+    # El orden de entrada puede variar según el sistema de ficheros
     ids = sorted(str(s) for s in sample_ids)
 
+    # Comprobacion de los identificadores y los parametros del reparto
     if not ids:
         raise ValueError("No hay muestras que repartir: 'sample_ids' está vacio.")
 
@@ -71,6 +53,7 @@ def random_split(
     if block_size < 1:
         raise ValueError(f"`block_size` debe ser >= 1, no {block_size}.")
 
+    # Bloques de fotogramas contiguos, con un último bloque más corto si sobran imágenes
     total = len(ids)
     bloques = [ids[i: i + block_size] for i in range(0, total, block_size)]
 
@@ -80,15 +63,16 @@ def random_split(
             f"así que uno de los dos subconjuntos quedaría vacío. Reduce `block_size`."
         )
 
-    # Generador local: random.seed() toca el estado global del proceso y
-    # cualquier otro módulo que use `random` cambiaría la partición.
+    # Generador local para que el barajado no dependa del estado global de random
     rng = random.Random(seed)
     orden = list(range(len(bloques)))
     rng.shuffle(orden)
 
+    # Objetivo de imágenes para dev, dejando al menos una para test
     objetivo = round(total * dev_ratio)
-    objetivo = max(1, min(objetivo, total-1)) # ni dev ni test pueden quedar vacíos
+    objetivo = max(1, min(objetivo, total-1))
 
+    # Se añaden bloques enteros hasta alcanzar o superar el objetivo de dev
     indices_dev: set[int] = set()
     n_dev = 0
     for indice in orden:
@@ -97,6 +81,7 @@ def random_split(
         indices_dev.add(indice)
         n_dev += len(bloques[indice])
 
+    # Los bloques que no se eligieron para dev van a test
     dev: list[str] = []
     test: list[str] = []
     for indice, bloque in enumerate(bloques):
@@ -108,18 +93,15 @@ def random_split(
             f"con total={total}, dev_ratio={dev_ratio}, block_size={block_size}."
         )
 
-    # Ordenados dentro de cada split: el orden no afecta a las métricas 
-    # pero hace el JSON más legible.
+    # Identificadores ordenados para que el JSON se lea más facilmente
     return {CLAVE_DEV: sorted(dev), CLAVE_TEST: sorted(test)}
     
     
 def save_split(split: dict[str, list[str]], path: str | Path) -> None:
-    """
-    Guarda la partición en JSON para compartirla en el repositorio.
+    """Comprueba la partición y la guarda en `path` como JSON.
 
-    El fichero es plano, `{"dev": [...], "test": [...]}`, sin metadatos: es
-    exactamente lo que `AppleDataset.apply_split` espera recibir. La semilla y
-    el ratio con que se generó son los valores por defecto de `scripts/make_split.py`.
+    El formato es `{"dev": [...], "test": [...]}`, sin metadatos, tal como lo
+    recibe `AppleDataset.apply_split`. Lanza `ValueError` si la partición no es válida.
     """
     _validar_particion(split, origen=("la partición a guardar"))
 
@@ -131,12 +113,11 @@ def save_split(split: dict[str, list[str]], path: str | Path) -> None:
 
 
 def load_split(path: str | Path) -> dict[str, list[str]]:
-    """
-    Carga una partición previamente guardada.
-    
-    Valida la estructura, pero NO comprueba que los identificadores existan en
-    el dataset: de eso se encarga `AppleDataset.subset_by_ids`, que sabe qué
-    muestras tiene delante y da mejor mensaje de error.
+    """Lee y comprueba la partición guardada en `path`.
+
+    Lanza `FileNotFoundError` si falta el fichero y `ValueError` si el JSON
+    no contiene una partición válida. La existencia de los ids en el dataset
+    se comprueba después en `AppleDataset.subset_by_ids`.
     """
     origen = Path(path)
     if not origen.is_file():
@@ -157,14 +138,12 @@ def load_split(path: str | Path) -> dict[str, list[str]]:
     
 
 def _validar_particion(split: dict[str, list[str]], origen: str) -> None:
-    """
-    Comprueba que la partición es utilizable. Lanza ValueError si no.
+    """Comprueba las listas de ids y que no se solapen `dev` y `test`.
 
-    La comprobación que de verdad importa es la de solapamiento: una muestra
-    que esté en `dev` y en `test` a la vez significa ajustar y evaluar sobre la
-    misma imagen, y entonces los resultados no valen.
+    Si falla una comprobación, lanza `ValueError` e indica el `origen`.
     """
-    faltan = {CLAVE_DEV, CLAVE_TEST} - set(split) # Comprueba existencia unica de las dos claves dev y test
+    # Claves obligatorias y listas de identificadores sin repetidos
+    faltan = {CLAVE_DEV, CLAVE_TEST} - set(split)
     if faltan:
         raise ValueError(f"A {origen} le faltan las claves {sorted(faltan)}; tiene {sorted(split)}.")
 
@@ -178,6 +157,7 @@ def _validar_particion(split: dict[str, list[str]], origen: str) -> None:
             raise ValueError(f"El split '{nombre}' de {origen} repite muestras: {repetidos[:5]}")
 
     
+    # Sin imágenes compartidas entre ajuste y test
     solapan = sorted(set(split[CLAVE_DEV]).intersection(set(split[CLAVE_TEST])))
     if solapan:
         raise ValueError(
@@ -188,42 +168,35 @@ def _validar_particion(split: dict[str, list[str]], origen: str) -> None:
 
 
 
-# Validación cruzada por bloques, DENTRO del split `dev`.
-# El proyecto tiene dos niveles de partición:
-#   1. random_split -> dev (ajuste) | test (reservado, se mira UNA vez)
-#   2. block_kfold  -> k folds dentro de dev, cada uno {train, val}
+# Separamos las imágenes en dev y test
+# Dentro de dev hacemos k folds con sus imágenes de ajuste y validacion
 
-# Los hiperparámetros se eligen por la media +- desviación entre folds medida
-# sobre `val`; la configuración ganadora se mide una única vez sobre `test`.
+# Los hiperparametros se eligen con los resultados de validacion
+# La desviacion entre folds nos sirve para ver la estabilidad
+# El test lo reservamos para evaluar la configuracion ganadora
 CLAVE_TRAIN = "train"
 CLAVE_VAL = "val"
 
 
 def block_kfold(sample_ids: Sequence[str], k: int = 4, block_size: int = 5, seed: int = 42) -> list[dict[str, list[str]]]:
-    """
-    Divide `sample_ids` en k folds de validación cruzada por bloques.
+    """Reparte los ids de `dev` en `k` folds sin dividir los bloques.
 
-    Recibe los identificadores del split `dev`, no el dataset entero: `test`
-    no participa en la validación cruzada.
+    Cada imagen se valida en un solo fold. En ese fold no aparece en `train`.
+    Con los mismos ids, tamaño de bloque y semilla se repite el reparto.
 
     Args:
-        sample_ids: Identificadores a repartir (normalmente los de `dev`).
+        sample_ids: Ids de `dev`, sin las imágenes de `test`.
         k: Número de folds.
         block_size: Fotogramas contiguos por bloque.
         seed: Semilla del barajado de bloques.
 
     Returns:
-        Lista de k diccionarios `{'train': [...], 'val': [...]}`. La posición
-        en la lista es el número de fold, y aparece como columna `fold` en la
-        tabla larga de resultados.
+        Lista de diccionarios con los ids ordenados de `train` y `val`. La
+        posición en la lista es el número de fold que se guarda en los resultados.
 
-    Información de implementación:
-        - Los k conjuntos `val` son disjuntos entre sí y su unión es
-          exactamente `sample_ids`: cada muestra se valida una y solo una vez.
-        - En cada fold, `train` y `val` son disjuntos y su unión es
-          `sample_ids`.
-        - Ningún bloque se parte entre `train` y `val`.
-        - Mismos ids, mismo `k` y mismo `seed` -> mismos folds.
+    Raises:
+        ValueError: Ids vacíos o repetidos, parámetros fuera de rango o menos
+            bloques que folds.
     """
     ids = sorted(str(s) for s in sample_ids)
 
@@ -252,13 +225,13 @@ def block_kfold(sample_ids: Sequence[str], k: int = 4, block_size: int = 5, seed
     orden = list(range(len(bloques)))
     rng.shuffle(orden)
 
-    # Reparto en rueda: los bloques ya barajados se van repartiendo uno a cada
-    # fold por turnos. Así los folds quedan equilibrados (difieren como mucho en
-    # un bloque) sin necesidad de que k divida al número de bloques.
+    # Damos un bloque a cada fold por turno
+    # Así los folds difieren como mucho en un bloque
     val_por_fold: list[list[str]] = [[] for _ in range(k)] 
     for posicion, indice in enumerate(orden):
         val_por_fold[posicion%k].extend(bloques[indice])
 
+    # El ajuste de cada fold usa todos los bloques que no están en su validacion
     folds: list[dict[str, list[str]]] = []
     for indice_fold, val in enumerate(val_por_fold):
         en_val = set(val)
@@ -269,16 +242,16 @@ def block_kfold(sample_ids: Sequence[str], k: int = 4, block_size: int = 5, seed
         folds.append({CLAVE_TRAIN: sorted(train), CLAVE_VAL: sorted(val)})
 
     
-    _validar_folds(folds, origen="block_kfold") # Comprobacion de que cumpla con los requisitos 
+    # Comprobacion del reparto antes de devolver los folds
+    _validar_folds(folds, origen="block_kfold")
     return folds
 
 
 def save_folds(folds: list[dict[str, list[str]]], path: str | Path) -> None:
-    """
-    Guarda los folds en JSON como lista de objetos {'train': [...], 'val': [...]}.
+    """Comprueba los folds y los guarda en `path` como lista JSON.
 
-    A diferencia de `split.json`, que es plano por decisión explícita, este
-    fichero es una LISTA, porque el índice es el número de fold.
+    La posición de cada elemento es el número de fold. Lanza `ValueError`
+    si el reparto no es válido.
     """
     _validar_folds(folds, origen="los folds a guardar")
 
@@ -290,11 +263,10 @@ def save_folds(folds: list[dict[str, list[str]]], path: str | Path) -> None:
 
 
 def load_folds(path: str | Path) -> list[dict[str, list[str]]]:
-    """
-    Carga los folds guardados por `save_folds`.
+    """Lee y comprueba la lista de folds guardada en `path`.
 
-    Como `load_split`, valida la estructura pero no que los identificadores
-    existan en el dataset: de eso se encarga `AppleDataset.subset_by_ids`.
+    Lanza `FileNotFoundError` si falta el fichero y `ValueError` si el JSON
+    no contiene folds válidos. Los ids se comprueban contra el dataset después.
     """
     origen = Path(path)
     if not origen.is_file():
@@ -327,12 +299,11 @@ def load_folds(path: str | Path) -> list[dict[str, list[str]]]:
 
 
 def _validar_folds(folds: list[dict[str, list[str]]], origen: str) -> None:
-    """
-    Comprueba que los folds son utilizables. Lanza ValueError si no.
+    """Comprueba que todos los folds reparten las mismas imágenes.
 
-    La comprobación crítica es la de `_validar_particion` aplicada a cada
-    fold: un identificador en `train` y en `val` a la vez significa ajustar y
-    validar sobre la misma imagen.
+    Dentro de cada fold, `train` y `val` no pueden compartir imágenes.
+    Entre todos los folds, cada imagen debe aparecer una vez en `val`.
+    Si falla una comprobación, lanza `ValueError` e indica el `origen`.
     """
     if not isinstance(folds, list) or not folds:
         raise ValueError(f"{origen} no es una lista de folds no vacía.")
@@ -344,13 +315,13 @@ def _validar_folds(folds: list[dict[str, list[str]]], origen: str) -> None:
     for indice, fold in enumerate(folds):
         etiqueta = f"el fold {indice} de {origen}"
 
-        # Comprobación de los dos subconjuntos
+        # Comprobacion de los dos subconjuntos
         faltan = {CLAVE_TRAIN, CLAVE_VAL} - set(fold)
         if faltan:
             raise ValueError(f"A {etiqueta} le faltan las claves {sorted(faltan)}; tiene {sorted(fold)}."
             )
 
-        # Cada lista de índices: str, no vacía, sin repetidos
+        # Listas de identificadores: cadenas, sin repetidos y con al menos una muestra
         for nombre in (CLAVE_TRAIN, CLAVE_VAL):
             ids = fold[nombre]
             if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):

@@ -9,7 +9,7 @@ from apple_seg.segmentation.segmenters.threshold import Otsu, UmbralFijo
 
 
 def test_cifras_criterio_coincide_con_las_definiciones():
-    # IoU medio = media de las medias por fold; F1 global con los recuentos acumulados.
+    # IoU medio = media de las medias por fold; F1 global con los recuentos acumulados
     cifras = cifras_criterio([[0.2, 0.4], [0.6]], tp=6, fp=2, fn=4)
     assert cifras["iou"] == pytest.approx((0.3 + 0.6) / 2)
     assert cifras["object_f1"] == pytest.approx(12 / 18)
@@ -36,7 +36,7 @@ def test_reconstruir_da_los_mismos_parametros():
 
 @pytest.mark.parametrize("clase", [UmbralFijo, Otsu])
 def test_canal_b_separa_amarillo_de_verde(clase):
-    # Amarillo (b* = 206 en el Lab de OpenCV) frente a verde hoja (b* = 172), en BGR.
+    # Amarillo (b* = 206 en el Lab de OpenCV) frente a verde hoja (b* = 172), en BGR
     imagen = np.zeros((6, 8, 3), dtype=np.uint8)
     imagen[:, :4] = (40, 210, 230)   # amarillo
     imagen[:, 4:] = (40, 140, 60)    # verde hoja

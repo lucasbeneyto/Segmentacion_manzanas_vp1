@@ -1,15 +1,13 @@
 """Contrato del bloque de preprocesado: la clase padre `Preprocessor` y `Chain`.
 
-REGLA DEL CONTRATO
-    entrada : imagen BGR uint8 (H, W, 3)
-    salida  : imagen BGR uint8 (H, W, 3) con el MISMO alto y ancho
+Cada paso recibe y devuelve una imagen BGR `uint8` de forma `(H, W, 3)`,
+con el mismo alto y ancho. Así podemos encadenar pasos y pasar el resultado
+a cualquier segmentador. Si un filtro trabaja en HSV, Lab o gris, vuelve
+a BGR antes de devolver la imagen.
 
-Mantener forma y tipo es lo que hace que cualquier preprocesador se pueda
-encadenar con cualquier otro y conectar con cualquier segmentador. Un paso que
-necesite trabajar en otro espacio de color (HSV, Lab, gris) debe convertir de
-vuelta a BGR antes de devolver el resultado. Si un paso necesita redimensionar o
-recortar, debe dejar el tamaño original en los metadatos de la muestra para que el
-pipeline revierta la máscara antes de evaluarla.
+Si se necesita recortar o redimensionar, hay que guardar el tamaño original
+en los metadatos para poder recuperar la escala de la máscara antes de
+evaluarla.
 """
 
 from __future__ import annotations
@@ -21,10 +19,10 @@ from apple_seg.core.types import Image
 
 
 class Preprocessor(ABC):
-    """CLASE PADRE del bloque de preprocesado.
+    """Clase base de los preprocesadores.
 
-    Subclases: implementar únicamente `apply`. El resto (identificación,
-    parámetros, trazabilidad) lo resuelve la clase base.
+    Cada preprocesador implementa `apply`. La clase base guarda sus parámetros
+    y genera el id que se usa en las tablas de resultados.
 
     Args:
         name: Identificador para tablas y figuras. Si se omite, se genera a
@@ -35,7 +33,7 @@ class Preprocessor(ABC):
     """
 
     # `name` puede fijarse en la clase (nombre por defecto de todas sus
-    # instancias) o pasarse al constructor (solo esa instancia).
+    # instancias) o pasarse al constructor (solo esa instancia)
     name: str | None = None
 
     def __init__(self, name: str | None = None, **params: Any) -> None:
@@ -45,10 +43,10 @@ class Preprocessor(ABC):
 
     @abstractmethod
     def apply(self, image: Image) -> Image:
-        """Transforma la imagen. DEBE devolver BGR uint8 con el mismo (H, W)."""
+        """Devuelve una imagen BGR `uint8` con el mismo alto y ancho."""
 
     def __call__(self, image: Image) -> Image:
-        """Azúcar sintáctico: `preproc(img)` equivale a `preproc.apply(img)`."""
+        """Aplica el preprocesador a la imagen."""
         return self.apply(image)
 
     def get_params(self) -> dict[str, Any]:
@@ -72,13 +70,12 @@ class Preprocessor(ABC):
 class Chain(Preprocessor):
     """Secuencia de preprocesadores aplicada en orden; es a su vez un `Preprocessor`.
 
-    Así el pipeline no distingue entre "un paso" y "una cadena de pasos". La
-    cadena vacía devuelve la imagen tal cual y es el BASELINE obligatorio de
-    todo experimento: sin él no se puede cuantificar cuánto aporta cada
-    preprocesado.
+    El pipeline usa la cadena igual que un preprocesador suelto. Si no hay
+    pasos, devuelve la imagen tal cual. Esa es la referencia para comparar
+    cuánto aporta el preprocesado.
 
         Chain([], name="baseline")
-        Chain([Mediana(k=5), Clahe(clip=2.0)], name="mediana_clahe")
+        Chain([FiltroGaussiano(ksize=5), ClaheLuminancia(clip_limit=2.0)], name="gauss_clahe")
 
     Args:
         steps: Preprocesadores a aplicar, en orden.
@@ -93,9 +90,8 @@ class Chain(Preprocessor):
     def apply(self, image: Image) -> Image:
         """Aplica los pasos en orden. La cadena vacía devuelve la imagen tal cual.
 
-        Comprueba el contrato después de cada paso: si uno cambia la forma o el
-        tipo, el error dice cuál ha sido, en vez de fallar más adelante en el
-        segmentador con un mensaje que no apunta a la causa.
+        Si un paso cambia la forma o el tipo de la imagen, lanza `ValueError`
+        con su nombre. Así podemos localizar el problema antes de segmentar.
         """
         for paso in self.steps:
             salida = paso(image)

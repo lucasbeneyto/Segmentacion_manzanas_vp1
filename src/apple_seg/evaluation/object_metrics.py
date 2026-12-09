@@ -15,7 +15,7 @@ class ObjectPrecision(Metric):
 
         total = verdaderos_positivos + falsos_positivos
 
-        # No existen detecciones.
+        # No hay detecciones
         if total == 0:
             return float(not mascara_original.any())
 
@@ -33,7 +33,7 @@ class ObjectRecall(Metric):
 
         total = verdaderos_positivos + falsos_negativos
 
-        # No existen regiones originales.
+        # No hay regiones originales
         if total == 0:
             return float(not mascara_predicha.any())
 
@@ -51,7 +51,7 @@ class ObjectF1(Metric):
 
         total = 2 * verdaderos_positivos + falsos_positivos + falsos_negativos
 
-        # Ambas máscaras están vacías.
+        # Ambas máscaras vacías
         if total == 0:
             return 1.0
 
@@ -70,7 +70,7 @@ class PanopticQuality(Metric):
         total = verdaderos_positivos + 0.5 * falsos_positivos
         total += 0.5 * falsos_negativos
 
-        # Ambas máscaras están vacías.
+        # Ambas máscaras vacías
         if total == 0:
             return 1.0
 

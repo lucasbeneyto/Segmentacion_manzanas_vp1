@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-# Alias semánticos; no son tipos reales, documentan la forma esperada del array.
+# Estos alias documentan la forma esperada del array sin crear tipos nuevos
 Image = np.ndarray  # (H, W, 3) uint8, BGR
 GrayImage = np.ndarray  # (H, W) uint8
 Mask = np.ndarray  # (H, W) bool
@@ -98,7 +98,7 @@ def as_mask(array: np.ndarray) -> Mask:
 
 
 def check_same_shape(pred: Mask, gt: Mask) -> None:
-    """Valida que predicción y ground truth sean comparables; lanza ValueError si no."""
+    """Lanza `ValueError` si la predicción y la referencia tienen distinta forma."""
     if pred.shape != gt.shape:
         raise ValueError(
             f"Dimensiones incompatibles: pred={pred.shape} vs gt={gt.shape}. "

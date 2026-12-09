@@ -16,10 +16,10 @@ from apple_seg.segmentation.segmenters.threshold_hsv import UmbralHSV
 class MeanShiftLab(Segmenter):
     """Agrupa píxeles vecinos que convergen a colores Lab parecidos.
 
-    OpenCV desplaza ventanas de espacio y color hasta obtener un color modal
-    por píxel. Para aproximar las etiquetas de los modos, se unen vecinos
-    con colores modales próximos. Se conserva cada región con apoyo HSV
-    suficiente, medido sobre los píxeles de la imagen de entrada.
+    Mean Shift da un color suavizado por píxel, no una etiqueta. Unimos
+    vecinos con colores suavizados parecidos para formar las regiones.
+    Después conservamos las regiones con suficiente apoyo de la máscara HSV
+    de la imagen de entrada.
     """
 
     def __init__(
@@ -58,11 +58,14 @@ class MeanShiftLab(Segmenter):
         """Devuelve las etiquetas de región y la fracción HSV de cada región."""
         lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
         criterio = (cv2.TERM_CRITERIA_MAX_ITER | cv2.TERM_CRITERIA_EPS, 5, 1)
+        # El filtrado aproxima colores a sus modos; aún no da etiquetas de región
         modos = cv2.pyrMeanShiftFiltering(
             lab, self.radio_espacial, self.radio_color, maxLevel=1, termcrit=criterio
         )
+        # Regiones por similitud entre vecinos del color filtrado
         horizontal, vertical = _distancias_vecinos(modos)
         total, etiquetas = _componentes_vecinos(horizontal, vertical, self.tolerancia_union)
+        # Apoyo HSV por región sobre la imagen de entrada, antes de Mean Shift
         candidatos = self.umbral_hsv.segment(image)
         tamanos = np.bincount(etiquetas.ravel(), minlength=total)
         marcados = np.bincount(etiquetas[candidatos], minlength=total)

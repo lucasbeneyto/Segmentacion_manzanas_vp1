@@ -18,7 +18,7 @@ def test_watershed_separa_dos_frutos_que_hsv_une():
     segmentador = WatershedHSV(rangos=RANGOS_ROJO)
     candidata = segmentador.umbral_hsv.predict(imagen)
     total, _ = cv2.connectedComponents(candidata.astype(np.uint8))
-    assert total == 2  # Fondo y un solo componente HSV.
+    assert total == 2  # Fondo y un solo componente HSV
 
     etiquetas = segmentador.segment_instances(imagen)
     prediccion = segmentador.predict(imagen)

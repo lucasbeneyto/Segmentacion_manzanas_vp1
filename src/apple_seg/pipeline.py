@@ -1,38 +1,31 @@
-"""
-Pipeline: une los tres bloques en un experimento reproducible.
+"""Ejecución de los experimentos de segmentación.
 
-Dos funciones públicas, una por fase de la metodología:
+Con `cross_validate` probamos las combinaciones de preprocesado y segmentación
+en los folds por bloques de `dev`. Cuando ya hemos elegido una configuración,
+`final_test` la ajusta con todo `dev` y la mide una vez en `test`. Dejamos esos
+pasos separados para no consultar `test` al comparar configuraciones.
 
-    cross_validate(...)  compara M preprocesadores x N segmentadores con
-                         validación cruzada por bloques DENTRO de dev.
-                         Sirve para ELEGIR. No toca test.
-    final_test(...)      reajusta la combinación elegida sobre dev entero y la
-                         mide UNA sola vez sobre test.
+El cargador abre las imágenes a medida que se le piden. Aquí las guardamos en
+memoria para que los bucles de los folds y las combinaciones no las vuelvan a
+leer de disco. Las 100 imágenes ocupan unos 280 MB.
 
-Separarlas es deliberado: hace imposible mirar test por accidente mientras se
-comparan configuraciones.
+Antes de cada ajuste hacemos una copia del segmentador con `copy.deepcopy`.
+Así el estado que guarda `fit` no pasa de un fold a otro. Ajustamos cada
+combinación con imágenes ya preprocesadas, tal como las verá el segmentador
+al predecir. En validación, si falla una combinación guardamos el error y
+seguimos con las demás.
 
-Tabla larga (formato canónico de resultados), una fila por
-(muestra, combinación, métrica):
+Cada ejecución deja `metrics.csv` y `params.json` en `results/runs/<nombre>/`.
+En el CSV va una fila por muestra, combinación y métrica:
 
     fold | split | sample_id | preprocessor_id | segmenter_id | metric | value | runtime_s
 
-Cada ejecución escribe en results/runs/<nombre>/:
-    metrics.csv   la tabla larga
-    params.json   id y get_params() de cada componente, fecha y particiones usadas
-Las tablas y figuras para la memoria las genera `reporting` a partir de metrics.csv.
+En el JSON quedan los ids, los parámetros de `get_params()`, la fecha y las
+particiones usadas. `reporting` parte del CSV para generar tablas y figuras.
 
-Decisiones que el código debe respetar (ver docs/decisiones.md):
-    - Las muestras se cargan a memoria UNA vez: ~280 MB para las 100 imágenes.
-      El loader sigue siendo perezoso; es el pipeline el que materializa, y
-      así el orden de los bucles no obliga a releer imágenes de disco.
-    - El segmentador se copia (`copy.deepcopy`) antes de cada ajuste: `fit`
-      guarda estado en el objeto, y reutilizarlo entre folds es fuga de datos.
-    - El ajuste es POR COMBINACIÓN y sobre imágenes YA PREPROCESADAS: el
-      segmentador debe aprender en el mismo espacio en el que luego segmenta.
-    - Un fallo en una combinación se registra y no aborta el resto.
-
-Los bloques no importan nada de aquí: la dependencia va pipeline -> bloques.
+El pipeline importa los bloques de datos, preprocesado, segmentación y
+evaluación. Esos bloques funcionan sin importar el pipeline. Hay más detalles
+en `docs/decisiones.md`.
 """
 
 from __future__ import annotations
@@ -58,7 +51,7 @@ from apple_seg.evaluation.evaluator import Evaluator
 from apple_seg.preprocessing.base import Preprocessor
 from apple_seg.segmentation.base import Segmenter
 
-# Ubicación de los datos y de las salidas.
+# Ubicacion de los datos y de las salidas
 IMAGES_DIR = Path("data/raw/images")
 MASKS_DIR = Path("data/raw/masks")
 IMAGE_GLOB = "*.png"
@@ -90,18 +83,10 @@ def cross_validate(
     limit: int | None = None,
     pares: Sequence[tuple[Preprocessor, Segmenter]] | None = None,
 ) -> pd.DataFrame:
-    """Validación cruzada por bloques de las M x N combinaciones, dentro de dev.
+    """Compara configuraciones con los folds de `dev`.
 
-    Algoritmo:
-        muestras = cargar_muestras(ids de dev)
-        para cada fold i de FOLDS_PATH:
-            train, val = muestras del fold
-            para cada (pre, seg) en el producto preprocesadores x segmentadores:
-                ajustado = _ajustar(seg, pre, train)      # copia + fit
-                para cada muestra de val:
-                    pred = run_single(muestra, pre, ajustado, fold=i)
-                    filas += _evaluar(pred, muestra, metricas, split="val")
-        _guardar_resultados(nombre, filas, componentes)
+    Cargamos las imágenes una vez. En cada fold se ajusta una copia del
+    segmentador con `train` y se guardan las métricas de las imágenes de `val`.
 
     Args:
         nombre: Nombre del experimento; también la carpeta en results/runs/.
@@ -119,6 +104,7 @@ def cross_validate(
     Returns:
         Tabla larga con `split = "val"` en todas las filas.
     """
+    # Salida separada para las ejecuciones de prueba
     if limit is not None:
         if limit <= 0:
             raise ValueError("limit debe ser mayor que cero.")
@@ -126,18 +112,19 @@ def cross_validate(
     _comprobar_componentes(preprocesadores, segmentadores, metricas)
     folds = load_folds(FOLDS_PATH)
 
-    # Ids de cada fold (recortados con `limit`) y carga única de todas las
-    # muestras que se van a usar.
+    # Recorte de train y val por fold, si se indicó un límite
     particiones = []
     for fold in folds:
         train, val = fold[CLAVE_TRAIN], fold[CLAVE_VAL]
         if limit is not None:
             train, val = train[:limit], val[:limit]
         particiones.append((train, val))
+    # Una sola carga por imagen, aunque aparezca en varios folds
     necesarias = sorted({sid for train, val in particiones for sid in train + val})
     print(f"[{nombre}] cargando {len(necesarias)} imágenes de dev...")
     muestras = {m.sample_id: m for m in cargar_muestras(necesarias)}
 
+    # Cuadricula completa o solo las parejas candidatas de Optuna
     if pares is None:
         combinaciones = list(itertools.product(preprocesadores, segmentadores))
     else:
@@ -151,6 +138,7 @@ def cross_validate(
         f"x {len(metricas)} métricas"
     )
 
+    # Acumulacion de resultados y errores por fold y combinacion
     filas: list[dict] = []
     errores: list[dict] = []
     for i, (ids_train, ids_val) in enumerate(particiones):
@@ -160,11 +148,12 @@ def cross_validate(
             combo = f"{preprocesador.id}+{segmentador.id}"
             inicio = time.perf_counter()
             try:
+                # Se ajusta una copia para no arrastrar el estado de un fold a otro
                 ajustado = _ajustar(segmentador, preprocesador, train)
                 for muestra in val:
                     prediccion = run_single(muestra, preprocesador, ajustado, fold=i)
                     filas += _evaluar(prediccion, muestra, metricas, split="val")
-            except Exception as error:  # aislamiento: una combinación rota no para el resto
+            except Exception as error:  # Si falla una combinacion, las demás siguen
                 errores.append(
                     {"fold": i, "combinacion": combo, "error": repr(error),
                      "traceback": traceback.format_exc()}
@@ -177,6 +166,7 @@ def cross_validate(
         detalle = errores[0]["traceback"] if errores else "no se ha evaluado ninguna muestra"
         raise RuntimeError(f"Todas las combinaciones han fallado. Primer error:\n{detalle}")
 
+    # Tabla larga y registro de las combinaciones que han fallado
     tabla = _a_tabla(filas)
     tabla.attrs["errores"] = errores
     carpeta = _guardar_resultados(
@@ -197,13 +187,12 @@ def final_test(
     segmentador: Segmenter,
     metricas: Sequence[Metric],
 ) -> pd.DataFrame:
-    """Medida final de la combinación elegida en `cross_validate`.
+    """Evalúa en `test` la configuración elegida en validación cruzada.
 
-    Ajusta sobre dev ENTERO (train + val de todos los folds) y evalúa una
-    única vez sobre test. Las filas salen con `fold = None` y `split = "test"`.
+    El ajuste usa todo `dev`. En la tabla devuelta, `fold` es `None` y
+    `split` es `"test"`.
 
-    Se llama una vez, al final del proyecto, con la configuración ya cerrada.
-    Volver a elegir configuración después de mirar este resultado lo invalida.
+    Usamos esta medida una vez al final. No sirve para elegir otra configuración.
     """
     _comprobar_componentes([preprocesador], [segmentador], metricas)
     split = load_split(SPLIT_PATH)
@@ -211,6 +200,7 @@ def final_test(
     dev = cargar_muestras(split[CLAVE_DEV])
     test = cargar_muestras(split[CLAVE_TEST])
 
+    # Ajuste con dev completo; las imágenes de test solo se usan para medir
     inicio = time.perf_counter()
     ajustado = _ajustar(segmentador, preprocesador, dev)
     filas: list[dict] = []
@@ -227,7 +217,7 @@ def final_test(
 
 
 # ------------------------------------------------------- piezas reutilizables
-# Públicas porque son útiles para depurar un caso concreto desde un notebook.
+# Son públicas para poder depurar un caso concreto desde un notebook
 
 
 def cargar_muestras(sample_ids: Sequence[str] | None = None, limit: int | None = None) -> list[Sample]:
@@ -236,6 +226,7 @@ def cargar_muestras(sample_ids: Sequence[str] | None = None, limit: int | None =
     Construye un `DiskImageLoader` con IMAGES_DIR, MASKS_DIR e IMAGE_GLOB, y
     materializa la vista con `list(...)`.
     """
+    # Seleccion por identificador antes de leer las imágenes de disco
     dataset = AppleDataset(DiskImageLoader(IMAGES_DIR, MASKS_DIR, image_glob=IMAGE_GLOB))
     if sample_ids is not None:
         dataset = dataset.subset_by_ids(sample_ids)
@@ -250,18 +241,18 @@ def run_single(
     segmentador: Segmenter,
     fold: int | None = None,
 ) -> Prediction:
-    """Aplica una combinación a una muestra y mide el tiempo de cómputo.
+    """Preprocesa la imagen, predice la máscara y devuelve una `Prediction`.
 
-    imagen -> preprocesador -> segmentador.predict -> Prediction, con
-    `runtime_s` = preprocesado + segmentación.
+    `runtime_s` incluye el preprocesado y la predicción. Si la máscara no es
+    booleana o tiene otro tamaño que la imagen, lanza `ValueError`.
     """
     inicio = time.perf_counter()
     imagen = preprocesador(muestra.image)
     mascara = segmentador.predict(imagen)
     duracion = time.perf_counter() - inicio
 
-    # Contrato del segmentador: bool y mismo (H, W). Se comprueba aquí para que
-    # el error nombre al culpable en vez de saltar dentro de una métrica.
+    # Comprobacion de la máscara: booleana y del mismo tamaño que la imagen
+    # El error indica qué segmentador falló antes de calcular las métricas
     if mascara.dtype != bool or mascara.shape != muestra.image.shape[:2]:
         raise ValueError(
             f"'{segmentador.id}' devuelve {mascara.shape} {mascara.dtype}; el contrato "
@@ -288,13 +279,14 @@ def _preprocesar(muestra: Sample, preprocesador: Preprocessor) -> Sample:
 def _ajustar(
     segmentador: Segmenter, preprocesador: Preprocessor, muestras: Sequence[Sample]
 ) -> Segmenter:
-    """Copia limpia del segmentador, ajustada sobre las muestras preprocesadas.
+    """Devuelve una copia del segmentador.
 
-    Devuelve siempre una COPIA (`copy.deepcopy`), también si el segmentador no
-    requiere ajuste: el original que viene de `main.py` no se toca nunca.
+    Si el método necesita ajuste, lo hacemos en la copia y con las imágenes
+    ya preprocesadas. Así cada fold empieza con el mismo segmentador original.
     """
     copia = copy.deepcopy(segmentador)
     if copia.requires_fit:
+        # Ajuste en el mismo espacio preprocesado que se usará al segmentar
         copia.fit([_preprocesar(muestra, preprocesador) for muestra in muestras])
     return copia
 
@@ -302,12 +294,10 @@ def _ajustar(
 def _evaluar(
     prediccion: Prediction, muestra: Sample, metricas: Sequence[Metric], split: str
 ) -> list[dict]:
-    """Una fila de la tabla larga por métrica, con las columnas de COLUMNAS.
+    """Devuelve las filas de métricas de una predicción con su `fold` y `split`.
 
-    Delega en `evaluation.Evaluator.evaluate_one`, que calcula las métricas y,
-    para las métricas por objetos, añade los recuentos object_tp/fp/fn que
-    `Evaluator.summarize` necesita para el valor global. Aquí solo se añaden
-    las columnas `fold` (de `prediccion.fold`) y `split`.
+    El evaluador también guarda los TP, FP y FN de objetos que usa después
+    `Evaluator.summarize` para calcular las métricas globales.
     """
     filas = Evaluator(list(metricas)).evaluate_one(prediccion, muestra)
     for fila in filas:
@@ -341,6 +331,7 @@ def _guardar_resultados(
             for c in componentes
         ]
 
+    # Configuracion de la ejecucion junto al CSV para poder identificar sus resultados
     params = {
         "nombre": nombre,
         "fecha": datetime.now().isoformat(timespec="seconds"),
@@ -352,7 +343,7 @@ def _guardar_resultados(
         "errores": list(errores),
     }
     with open(carpeta / "params.json", "w", encoding="utf-8") as fichero:
-        # default=str: algunos parámetros son tuplas anidadas o tipos de numpy.
+        # default=str permite serializar tipos que JSON no reconoce, como los de NumPy
         json.dump(params, fichero, indent=2, ensure_ascii=False, default=str)
     return carpeta
 

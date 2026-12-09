@@ -1,12 +1,7 @@
-"""Cargador de imágenes: contrato `ImageLoader` + implementación sobre disco.
+"""Lectura de imágenes y máscaras del dataset.
 
-Responsabilidades del bloque:
-    - localizar los pares (imagen, máscara de referencia),
-    - leerlos con OpenCV,
-    - normalizarlos a las convenciones de `core.types` (BGR uint8 / bool),
-    - entregar objetos `Sample`.
-
-Ningún otro módulo debe leer ficheros del dataset directamente.
+El cargador busca las parejas y devuelve objetos `Sample` con la imagen BGR
+en `uint8` y la máscara en `bool`. La lectura del dataset se hace aquí.
 """
 
 from __future__ import annotations
@@ -21,16 +16,14 @@ import numpy as np
 from apple_seg.core.types import Mask, Sample, as_mask
 
 def _imread(path: Path, flags: int) -> np.ndarray:
-    """
-    Lee una imagen con OpenCV y falla de forma explícita si no puede.
+    """Lee una imagen de `path` con el modo de lectura `flags` de OpenCV.
 
-    `cv2.imread` devuelve None en silencio ante un fichero corrupto, un formato
-    no soportado o una ruta con caracteres no ASCII. Si esto pasa, se reintenta 
-    decodificando los bytes a mano.
+    Si `imread` devuelve `None`, intenta decodificar el fichero desde sus bytes.
+    Lanza `OSError` si no puede leer la imagen.
     """
 
     image = cv2.imread(str(path), flags) 
-    # Intentar decodificar bytes a mano si falla la lectura
+    # La lectura por bytes también funciona con rutas que incluyen caracteres no ASCII
     if image is None:
         data = np.fromfile(str(path), dtype=np.uint8)
         if data.size:
@@ -40,10 +33,9 @@ def _imread(path: Path, flags: int) -> np.ndarray:
     return image
 
 class ImageLoader(ABC):
-    """CLASE PADRE del bloque de datos.
+    """Interfaz para recorrer las muestras o pedirlas por índice.
 
-    Un loader es iterable y direccionable por índice; expone además los
-    identificadores de las muestras para poder hacer splits reproducibles.
+    Los identificadores permiten guardar y volver a cargar las mismas particiones.
     """
 
     @abstractmethod
@@ -52,7 +44,7 @@ class ImageLoader(ABC):
 
     @abstractmethod
     def __getitem__(self, index: int) -> Sample:
-        """Devuelve la muestra i-ésima ya normalizada."""
+        """Devuelve la muestra en la posición `index`, con imagen y máscara normalizadas."""
 
     @abstractmethod
     def sample_ids(self) -> list[str]:
@@ -63,13 +55,12 @@ class ImageLoader(ABC):
             yield self[i]
 
     def index_of(self, sample_id: str) -> int:
-        """Posición de una muestra a partir de su identificador.
+        """Devuelve el índice de una muestra. Lanza `KeyError` si el id no existe.
 
-        Los splits se guardan por identificador, no por índice; este método es
-        el puente para que el runner recupere las muestras de un split. El mapa
-        se construye en la primera llamada y se reutiliza: los loaders no
-        cambian de contenido después de construirse.
+        Las particiones guardan ids, no posiciones. El mapa se crea una vez
+        porque las muestras del cargador no cambian.
         """
+        # Índice por identificador, guardado para las siguientes busquedas
         mapa = getattr(self, "_id_index", None)
         if mapa is None:
             mapa = {sid: i for i, sid in enumerate(self.sample_ids())}
@@ -83,30 +74,28 @@ class ImageLoader(ABC):
         return self[self.index_of(sample_id)]
 
 class DiskImageLoader(ImageLoader):
-    """
-    Loader para un dataset en disco con carpetas paralelas de imágenes y máscaras.
+    """Lee las imágenes y sus máscaras desde disco.
 
-    Empareja cada imagen con su máscara aplicando `mask_template` sobre el nombre
-    base del fichero (p. ej. "{stem}.png" o "{stem}_mask.png"), de forma que
-    soporta las convenciones de nombrado habituales sin cambiar código.
-
-    La lectura es perezosa: `__init__` solo construye el índice de rutas y
-    `__getitem__` lee de disco cuando se le pide. El runner debe recorrer las
-    combinaciones DENTRO del bucle de imágenes para leer cada fichero una sola
-    vez; si no, una misma imagen se decodifica M x N veces.
+    Al principio guardamos solo las rutas. Leemos la imagen y la máscara cuando
+    pedimos la muestra. Así podemos cargar una muestra una vez y usarla para
+    probar varias combinaciones.
 
     Args:
         images_dir: Carpeta de imágenes originales.
-        masks_dir: Carpeta de máscaras de referencia (None = inferencia sin GT).
+        masks_dir: Carpeta de máscaras de referencia. Con `None` solo se leen imágenes.
         image_glob: Patrón de búsqueda de imágenes.
-        mask_template: Plantilla del nombre de la máscara a partir del stem.
-        resize: (ancho, alto) opcional; si se usa, la máscara se reescala con
-            interpolación NEAREST para no inventar píxeles.
-        limit: Carga solo las N primeras muestras (útil para pruebas rápidas).
-        keep_instances: Si True, guarda en `meta["instances"]` el mapa de
-            etiquetas original de la máscara. Necesario solo si el ground truth
-            codifica cada manzana con un valor distinto y se quieren métricas
-            a nivel de objeto; cuesta memoria, así que está desactivado.
+        mask_template: Plantilla del nombre de la máscara. Por ejemplo, con
+            `"{stem}_mask.png"`, a `foto.jpg` le corresponde `foto_mask.png`.
+        resize: Tamaño opcional `(ancho, alto)`. La máscara se redimensiona con
+            vecino más cercano para mantener sus valores.
+        limit: Número máximo de muestras después de ordenar las rutas.
+        keep_instances: Si cada manzana tiene un número distinto en la máscara,
+            podemos guardarlo en `meta["instances"]`. Por defecto no se guarda
+            para ahorrar memoria.
+
+    Raises:
+        NotADirectoryError: Falta alguna de las carpetas indicadas.
+        FileNotFoundError: No hay imágenes que coincidan con el patrón o faltan máscaras.
     """
 
     def __init__(self, 
@@ -125,17 +114,19 @@ class DiskImageLoader(ImageLoader):
         self.resize = tuple(resize) if resize is not None else None
         self.keep_instances = keep_instances
 
+        # Comprobacion de las carpetas
         if not self.images_dir.is_dir():
             raise NotADirectoryError(f"No existe la carpeta de imágenes: {self.images_dir}")
         if self.masks_dir is not None and not self.masks_dir.is_dir():
             raise NotADirectoryError(f"No existe la carpeta de máscaras: {self.masks_dir}")
 
+        # Ordenamos las rutas para que los índices no dependan del orden de los ficheros
         rutas_imagen = sorted(p for p in self.images_dir.glob(image_glob) if p.is_file())
         if not rutas_imagen:
             raise FileNotFoundError(f"Ninguna imagen coincide con '{image_glob}' en {self.images_dir}")
 
-        # Emparejado imagen - máscara, fallando pronto y con un mensaje útil:
-        # una plantilla mal puesta es un error de configuración y debe saltar aquí.
+        # Emparejado imagen - máscara
+        # El nombre de la máscara sale de la plantilla y del nombre base de la imagen
         self._pares: list[tuple[Path, Path | None]] = []
         sin_mascara: list[str] = []
         for ruta_imagen in rutas_imagen:
@@ -148,6 +139,8 @@ class DiskImageLoader(ImageLoader):
             else:
                 sin_mascara.append(ruta_mascara.name)
 
+        # Si faltan máscaras, mostramos algunos nombres para revisar la plantilla
+        # Se comprueban todas las parejas antes de aplicar el límite
         if sin_mascara:
             muestra = ", ".join(sin_mascara[:5])
             raise FileNotFoundError(
@@ -156,6 +149,7 @@ class DiskImageLoader(ImageLoader):
                 f"ahora vale '{mask_template}'."
             )
 
+        # Límite de muestras e identificadores sin extension para las particiones
         if limit is not None:
             self._pares = self._pares[:limit]
 
@@ -165,15 +159,22 @@ class DiskImageLoader(ImageLoader):
         return len(self._pares)
 
     def __getitem__(self, index: int) -> Sample:
+        """Lee la muestra y devuelve la imagen, la máscara y sus datos de origen.
+
+        Admite índices negativos. Lanza `IndexError` si el índice está fuera
+        de rango y `ValueError` si la imagen y la máscara tienen tamaños distintos.
+        """
         if index < 0:
             index += len(self)
         if not 0 <= index < len(self):
             raise IndexError(f"Índice fuera de rango: {index} (hay {len(self)} muestras)")
 
+        # Carga de la imagen al pedir la muestra
         ruta_imagen, ruta_mascara = self._pares[index]
         imagen = _imread(ruta_imagen, cv2.IMREAD_COLOR)  # BGR uint8, 3 canales
         alto_original, ancho_original = imagen.shape[:2]
 
+        # Comprobamos el tamaño de la máscara antes de pasarla a booleano
         etiquetas: np.ndarray | None = None
         mascara: Mask | None = None
         if ruta_mascara is not None:
@@ -185,12 +186,12 @@ class DiskImageLoader(ImageLoader):
                 )
             mascara = as_mask(etiquetas)
 
+        # Redimensionado de la pareja al mismo tamaño
         if self.resize is not None:
             ancho, alto = self.resize
             imagen = cv2.resize(imagen, (ancho, alto), interpolation=cv2.INTER_AREA)
             if mascara is not None:
-                # NEAREST obligatorio: cualquier otra interpolación inventa
-                # valores intermedios y una máscara booleana no los admite.
+                # Vecino más cercano para no mezclar los valores de la máscara ni las etiquetas
                 mascara = as_mask(
                     cv2.resize(mascara.astype(np.uint8), (ancho, alto), interpolation=cv2.INTER_NEAREST)
                 )
@@ -200,10 +201,10 @@ class DiskImageLoader(ImageLoader):
         meta: dict = {
             "image_path": str(ruta_imagen),
             "mask_path": str(ruta_mascara) if ruta_mascara is not None else None,
-            # El runner lo necesita para devolver la máscara predicha a su
-            # tamaño original antes de evaluarla contra el ground truth.
+            # Tamaño antes del redimensionado para poder recuperar la escala original
             "original_size": (ancho_original, alto_original),
         }
+        # Etiquetas de instancia aparte de la máscara booleana, solo si se piden
         if self.keep_instances and etiquetas is not None:
             meta["instances"] = etiquetas
 
@@ -219,13 +220,13 @@ class DiskImageLoader(ImageLoader):
         return as_mask(self._read_mask_labels(path))
 
     def _read_mask_labels(self, path: Path) -> np.ndarray:
-        """
-        Lee la máscara sin binarizar, conservando sus valores originales.
+        """Lee las etiquetas sin convertirlas a booleano.
 
-        Si el ground truth etiqueta cada manzana con un valor distinto, este
-        array lo preserva; `as_mask` es quien después colapsa todo a booleano.
+        Así se conservan los valores distintos cuando la referencia tiene
+        una etiqueta por manzana. La conversión a `bool` se hace con `as_mask`.
         """
         original_mask = _imread(path, cv2.IMREAD_UNCHANGED)
+        # Si hay varios canales, se toma el primero sin mezclar valores de etiqueta
         if original_mask.ndim == 3:
             original_mask = original_mask[..., 0]
         return original_mask

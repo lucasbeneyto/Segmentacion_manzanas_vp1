@@ -16,10 +16,11 @@ class FiltroArea(MaskRefiner):
         self.conectividad = conectividad
 
     def apply(self, mask: Mask) -> Mask:
-        # Etiquetamos las regiones y seleccionamos las de área suficiente.
+        # Componentes y áreas para el corte por tamaño
         _, etiquetas, datos, _ = cv2.connectedComponentsWithStats(
             mask.astype(np.uint8), connectivity=self.conectividad
         )
         regiones_validas = datos[:, cv2.CC_STAT_AREA] >= self.area_minima
+        # El fondo tiene etiqueta 0 y se descarta aunque supere el área mínima
         regiones_validas[0] = False
         return regiones_validas[etiquetas]

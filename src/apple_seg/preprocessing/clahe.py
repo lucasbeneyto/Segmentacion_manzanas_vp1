@@ -31,6 +31,7 @@ class ClaheLuminancia(Preprocessor):
 
     def apply(self, image: Image) -> Image:
         clahe = cv2.createCLAHE(clipLimit=self.clip_limit, tileGridSize=(self.tile_grid, self.tile_grid))
+        # Contraste local en L* o V, sin pasar CLAHE por los canales de color
         if self.espacio == "lab":
             l, a, b = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2LAB))
             return cv2.cvtColor(cv2.merge((clahe.apply(l), a, b)), cv2.COLOR_LAB2BGR)

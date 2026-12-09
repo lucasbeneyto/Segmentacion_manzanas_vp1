@@ -74,5 +74,6 @@ class Otsu(Segmenter):
     def segment(self, image: Image) -> Mask:
         canal = _lab_channel(image, self.canal)
         modo = cv2.THRESH_BINARY_INV if self.invertir else cv2.THRESH_BINARY
+        # El 0 no fija el umbral: con THRESH_OTSU sale del histograma de la imagen
         _, mascara = cv2.threshold(canal, 0, 255, modo | cv2.THRESH_OTSU)
         return mascara.astype(bool)

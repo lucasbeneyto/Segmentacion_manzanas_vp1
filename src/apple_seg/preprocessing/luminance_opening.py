@@ -33,6 +33,7 @@ class AperturaLuminancia(Preprocessor):
     def apply(self, image: Image) -> Image:
         forma = cv2.MORPH_ELLIPSE if self.forma == "elipse" else cv2.MORPH_RECT
         elemento = cv2.getStructuringElement(forma, (self.ksize, self.ksize))
+        # Apertura solo en luminancia para atenuar detalles brillantes pequeños
         if self.espacio == "hsv":
             h, s, v = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
             v = cv2.morphologyEx(v, cv2.MORPH_OPEN, elemento)

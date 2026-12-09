@@ -57,11 +57,11 @@ class UmbralCromatico(Segmenter):
         return bstar - self.alpha * exceso_verde
 
     def fit(self, samples: Iterable[Sample], nbins: int = 512) -> "UmbralCromatico":
-        """Aprende el umbral: el corte (>=) que maximiza el IoU global en dev.
+        """Ajusta el umbral con las muestras recibidas y devuelve el segmentador.
 
-        Reproduce la búsqueda por histograma de la exploración: acumula los
-        valores de la señal de manzana y de fondo y elige el umbral cuya
-        clasificación `señal >= umbral` da mayor IoU global de píxeles.
+        Separa los píxeles de manzana y fondo en dos histogramas de `nbins`
+        intervalos. Prueba los cortes del histograma y elige el de mayor IoU
+        global de píxeles. La máscara conserva los valores `>=` al umbral.
         """
         senales, mascaras = [], []
         for muestra in samples:
@@ -69,6 +69,7 @@ class UmbralCromatico(Segmenter):
                 senales.append(self.senal(muestra.image))
                 mascaras.append(muestra.gt_mask)
         if senales:
+            # Mismos límites de histograma para fruta y fondo en todas las muestras de ajuste
             lo = min(float(s.min()) for s in senales)
             hi = max(float(s.max()) for s in senales)
             hist_m = np.zeros(nbins)
@@ -77,9 +78,12 @@ class UmbralCromatico(Segmenter):
                 indice = np.clip((senal - lo) / (hi - lo + 1e-9) * (nbins - 1), 0, nbins - 1).astype(int)
                 hist_m += np.bincount(indice[gt], minlength=nbins)
                 hist_f += np.bincount(indice[np.logical_not(gt)], minlength=nbins)
+            # Se acumula desde el final para contar los píxeles con señal >= corte
             acum_m = np.flip(np.flip(hist_m).cumsum())
             acum_f = np.flip(np.flip(hist_f).cumsum())
+            # IoU = TP / (TP + FP + FN), con TP + FN = total de píxeles de manzana
             iou = acum_m / (acum_f + hist_m.sum() + 1e-9)
+            # El mejor bin se convierte de nuevo a unidades de la señal
             self.umbral_ = lo + int(np.argmax(iou)) / (nbins - 1) * (hi - lo)
         self.is_fitted = True
         return self

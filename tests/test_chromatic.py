@@ -85,7 +85,7 @@ def test_rechaza_alpha_negativo():
 
 
 def test_id_refleja_los_parametros():
-    # Dos configuraciones distintas deben tener ids distintos sin dar `name`.
+    # Dos configuraciones distintas deben tener ids distintos sin dar `name`
     uno = UmbralCromatico(modo="amarillez_verde", alpha=0.2)
     otro = UmbralCromatico(modo="amarillez_rgb", alpha=0.0)
     assert uno.id != otro.id

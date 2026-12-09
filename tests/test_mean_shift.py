@@ -23,7 +23,7 @@ def test_mean_shift_extiende_la_mascara_a_una_region_de_color_similar():
     prediccion = modelo.predict(imagen)
     assert prediccion.shape == imagen.shape[:2]
     assert not prediccion[:, :16].any()
-    # La pirámide puede alterar los píxeles de la esquina de la frontera.
+    # La pirámide puede alterar los píxeles de la esquina de la frontera
     assert prediccion[2:-2, 16:].all()
     np.testing.assert_array_equal(imagen, original)
     assert prediccion.dtype == np.bool_
