@@ -7,6 +7,7 @@ scikit-image>=0.21
 pandas>=2.0
 matplotlib>=3.7
 tqdm>=4.65
+optuna>=3.6          # búsqueda de hiperparámetros (main.py optimizar)
 
 # Desarrollo
 pytest>=7.4

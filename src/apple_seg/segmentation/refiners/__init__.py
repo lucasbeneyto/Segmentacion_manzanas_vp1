@@ -4,8 +4,8 @@ Todos heredan de `segmentation.base.MaskRefiner` y se pasan al segmentador con
 `refiner=...`: `Segmenter.predict` los aplica después de `segment`. Van aparte
 del segmentador para poder medir en las tablas cuánto aporta el refinado.
 
-Uno por fichero e independientes entre sí; las combinaciones se prueban en los
-experimentos de `main.py`.
+Uno por fichero e independientes entre sí; las combinaciones se prueban dentro
+del espacio de búsqueda de `main.py`.
 
     opening              AperturaMascara
     closing              CierreMascara
@@ -13,8 +13,6 @@ experimentos de `main.py`.
     shape_filter         FiltroForma
     distance_watershed   SeparacionWatershed
     hough_circles        ReconstruccionHough
-
-`EJEMPLO_refinador.py` es la plantilla a copiar; no forma parte del sistema.
 """
 
 from apple_seg.segmentation.refiners.area_filter import FiltroArea

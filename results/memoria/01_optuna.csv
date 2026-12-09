@@ -1,0 +1,9 @@
+metodo,COMPLETE,PRUNED
+Canal cromático,417,183
+Crecimiento,470,130
+HSV,381,219
+K-means,522,78
+Mean Shift,517,83
+Otsu Lab,319,281
+Umbral Lab,338,262
+Watershed,441,159

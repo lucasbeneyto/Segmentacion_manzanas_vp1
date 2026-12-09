@@ -8,16 +8,16 @@ Preprocessor), que encadena N pasos. Ambas en `base.py`.
 
 Preprocesadores, un fichero cada uno e independientes entre sí:
 
-    gaussian                 FiltroGaussiano          PENDIENTE DE IMPLEMENTAR
-    bilateral                FiltroBilateral          PENDIENTE DE IMPLEMENTAR
-    clahe                    ClaheLuminancia          PENDIENTE DE IMPLEMENTAR
-    chromatic_normalization  NormalizacionCromatica   PENDIENTE DE IMPLEMENTAR
-    percentile_stretch       EstiramientoPercentiles  PENDIENTE DE IMPLEMENTAR
-    luminance_opening        AperturaLuminancia       PENDIENTE DE IMPLEMENTAR
-    dog_sharpening           RealceDoG                PENDIENTE DE IMPLEMENTAR
+    gaussian                 FiltroGaussiano
+    bilateral                FiltroBilateral
+    clahe                    ClaheLuminancia
+    chromatic_normalization  NormalizacionCromatica
+    percentile_stretch       EstiramientoPercentiles
+    luminance_opening        AperturaLuminancia
+    dog_sharpening           RealceDoG
 
-Las combinaciones se montan con `Chain` en los experimentos de `main.py`.
-`EJEMPLO_preprocesador.py` es la plantilla a copiar; no forma parte del sistema.
+Las combinaciones se montan con `Chain` dentro del espacio de búsqueda de
+`main.py`, que las optimiza con Optuna.
 """
 
 from apple_seg.preprocessing.base import Chain, Preprocessor
